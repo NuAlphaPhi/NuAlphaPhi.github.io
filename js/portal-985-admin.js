@@ -20,6 +20,7 @@
     ["national-brandDirector", "National Brand Director"],
     ["national-eventCoordinator", "National Event Coordinator"],
     ["national-brotherhood", "National Brotherhood"],
+    ["national-webmaster", "National Webmaster"],
   ];
   function group(content, title, description) {
     const area = P.el("section", "p-admin-group");

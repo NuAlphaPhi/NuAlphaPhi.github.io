@@ -1,6 +1,6 @@
 (function(){
 'use strict';const P=P985;let slots={},portraits={},terms=[];
-const seats=[['national-president','National President'],['national-vicePresident','National Vice President'],['national-secretary','National Secretary'],['national-treasurer','National Treasurer'],['national-brandDirector','National Brand Director'],['national-eventCoordinator','National Event Coordinator'],['national-brotherhood','National Brotherhood']];
+const seats=[['national-president','National President'],['national-vicePresident','National Vice President'],['national-secretary','National Secretary'],['national-treasurer','National Treasurer'],['national-brandDirector','National Brand Director'],['national-eventCoordinator','National Event Coordinator'],['national-brotherhood','National Brotherhood'],['national-webmaster','National Webmaster']];
 let boardView='current',boardYear='';
 function render(){
  const root=document.getElementById('panel-leadership');if(!P.uid||!root)return;
