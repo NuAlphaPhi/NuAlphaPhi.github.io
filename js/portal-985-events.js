@@ -557,18 +557,7 @@
                         : ""),
               ),
             );
-            if (r.kind === "comment")
-              item.append(
-                P.button("❤️ " + (r.reactions?.["❤️"] || ""), () =>
-                  P.run(item, async () => {
-                    await P.event("react", id, {
-                      commentID: r.id,
-                      emoji: r.myReaction === "❤️" ? "" : "❤️",
-                    });
-                    await loadCommunity();
-                  }),
-                ),
-              );
+            if(r.kind==='comment')for(const emoji of ['❤️','🔥','😂','🎉','👍']){const reaction=P.button(emoji+' '+(r.reactions?.[emoji]||''),()=>P.run(item,async()=>{await P.event('react',id,{commentID:r.id,emoji:r.myReaction===emoji?'':emoji});await loadCommunity();}));reaction.setAttribute('aria-label','React '+emoji);reaction.setAttribute('aria-pressed',String(r.myReaction===emoji));item.append(reaction);}
             if(r.kind==='comment'&&P.me.isAdmin)item.append(P.button('Delete comment',()=>P.run(item,async()=>{if(await P.confirm('Delete this comment?')){await P.event('deleteComment',id,{commentID:r.id});await loadCommunity();}}),'p-btn danger'));
             rows.append(item);
           });
