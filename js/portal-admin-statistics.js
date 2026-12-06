@@ -1,9 +1,37 @@
 (function () {
   'use strict';
   const P = P985;
+  P.platformUsage=null;P.platformUsageError=false;
+  let usageSearch='',usageFilter='all',usageLoading=false;
+  P.loadPlatformUsage=async()=>{
+    if(!P.me.isAdmin||usageLoading)return;const uid=P.uid;usageLoading=true;
+    try{const result=await P.call('adminPlatformUsage',{});if(P.uid!==uid||!P.me.isAdmin)return;P.platformUsage=result;P.platformUsageError=false;}
+    catch{if(P.uid===uid)P.platformUsageError=true;}
+    finally{usageLoading=false;document.dispatchEvent(new Event('p985:platform-usage'));}
+  };
+  function platformSection(root,accounts){
+    const section=P.el('section','p-stat-section');section.append(P.row(P.el('h3','','985 app & portal'),P.button('Refresh usage',()=>P.loadPlatformUsage(),'p-btn')));
+    section.append(P.el('p','p-muted','Unique brothers with recorded sign-ins, not downloads. App users include brothers who use both. Older activity may be missing; “web only” means no app sign-in has been recorded.'));
+    if(P.platformUsageError)section.append(P.el('p','p-error','Could not refresh usage. Try again.'));
+    if(!P.platformUsage){section.append(P.el('p','p-muted','Loading platform usage…'));root.append(section);return;}
+    const usage=new Map(P.platformUsage.rows.map(r=>[r.uid,r]));
+    const rows=accounts.map(a=>({...a,usage:usage.get(a.id)||{}}));
+    const category=r=>r.usage.ios?(r.usage.web?'both':'app'):r.usage.web?'web':'unknown';
+    const grid=P.el('div','p-stat-grid');for(const [name,count] of [['985 app',rows.filter(r=>r.usage.ios).length],['Web portal',rows.filter(r=>r.usage.web).length],['Both',rows.filter(r=>category(r)==='both').length],['Web only (recorded)',rows.filter(r=>category(r)==='web').length],['No recorded usage',rows.filter(r=>category(r)==='unknown').length]]){const card=P.el('div','p-stat-card');card.append(P.el('span','p-muted',name),P.el('strong','',String(count)));grid.append(card);}section.append(grid);
+    const search=P.field('Search brothers by name or chapter','search',usageSearch),filters=P.el('div','p-usage-filters'),list=P.el('div','p-usage-list');
+    const labels={all:'All accounts',ios:'App users',web:'Web only',both:'Both',app:'App only',unknown:'No record'};
+    for(const [value,label] of Object.entries(labels)){const b=P.button(label,()=>{usageFilter=value;draw();},'p-btn');b.dataset.filter=value;filters.append(b);}
+    const format=v=>v?new Date(v).toLocaleString():'Not recorded';
+    function draw(){list.replaceChildren();filters.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===usageFilter)));const q=usageSearch.toLowerCase();const selected=rows.filter(r=>(usageFilter==='all'||usageFilter==='ios'&&r.usage.ios||category(r)===usageFilter)&&[r.firstName,r.lastName,r.pledgeName,r.chapter].join(' ').toLowerCase().includes(q)).sort((a,b)=>(a.pledgeName||a.firstName||'').localeCompare(b.pledgeName||b.firstName||''));
+      list.append(P.el('p','p-muted',selected.length+' brothers'));
+      for(const r of selected){const row=P.el('div','p-stat-person'),identity=P.el('div');identity.append(P.button(r.pledgeName||[r.firstName,r.lastName].filter(Boolean).join(' ')||'Brother',()=>P.profile(r.id),'p-name'),P.el('div','p-muted',[r.firstName,r.lastName].filter(Boolean).join(' ')+' · '+(r.chapter||'Chapter not recorded')));const detail=P.el('div','p-usage-detail');detail.append(P.el('strong','',({both:'App + portal',app:'985 app',web:'Web only (recorded)',unknown:'No recorded usage'})[category(r)]),P.el('div','p-muted','App · '+format(r.usage.ios?.lastSeenAt)),P.el('div','p-muted','Portal · '+format(r.usage.web?.lastSeenAt)));row.append(identity,detail);list.append(row);}
+    }
+    search.input.oninput=()=>{usageSearch=search.input.value;draw();};section.append(search.wrap,filters,list,P.el('small','p-muted','Last refreshed '+format(P.platformUsage.asOf)+'. Timestamps show the latest recorded activity, not a download date.'));draw();root.append(section);
+  }
   const time = value => value ? P.date(value).getTime() : 0;
   P.renderAdminStatistics = function (root, accounts, sessions, error) {
     if (!P.me.isAdmin) return;
+    platformSection(root,accounts);
     const now = Date.now(), online = new Map();
     sessions.forEach(s => {
       if (now-time(s.lastSeenAt)>120000) return;
@@ -66,9 +94,9 @@
     });};
   }
   P.ready(()=>{
-    const uid=P.uid,ref=db.collection('portalSessions').doc(),start=Date.now();let lastAction=start,lastSent=0,stopped=false;
+    const uid=P.uid,ref=db.collection('portalSessions').doc(),start=Date.now();let lastAction=start,lastSent=0,stopped=false,lastUsage=0;
     const activity=()=>{lastAction=Date.now();};
-    const beat=()=>{if(stopped||P.uid!==uid||!P.accessReady||document.visibilityState==='hidden')return;const data={uid,lastSeenAt:P.stamp()};if(lastAction>lastSent)data.lastActiveAt=P.stamp();const sent=lastAction;ref.set(data,{merge:true}).then(()=>{lastSent=Math.max(lastSent,sent);}).catch(()=>{});};
+    const beat=()=>{if(stopped||P.uid!==uid||!P.accessReady||document.visibilityState==='hidden')return;if(Date.now()-lastUsage>900000){lastUsage=Date.now();P.call('recordPlatformUsage',{platform:'web'}).catch(()=>{lastUsage=0;});}const data={uid,lastSeenAt:P.stamp()};if(lastAction>lastSent)data.lastActiveAt=P.stamp();const sent=lastAction;ref.set(data,{merge:true}).then(()=>{lastSent=Math.max(lastSent,sent);}).catch(()=>{});};
     ['pointerdown','keydown','touchstart','scroll'].forEach(e=>document.addEventListener(e,activity,{passive:true,capture:true}));
     document.addEventListener('visibilitychange',beat);const timer=setInterval(beat,45000);beat();
     P.listeners.push(()=>{stopped=true;clearInterval(timer);ref.delete().catch(()=>{});document.removeEventListener('visibilitychange',beat);['pointerdown','keydown','touchstart','scroll'].forEach(e=>document.removeEventListener(e,activity,true));});

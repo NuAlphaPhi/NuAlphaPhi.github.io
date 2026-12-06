@@ -2,6 +2,7 @@
   "use strict";
   const P = P985;
   document.addEventListener("p985:roster",()=>{ if(["Roster discrepancies","Statistics"].includes(section) && P.me.isAdmin) render(); });
+  document.addEventListener("p985:platform-usage",()=>{if(section==="Statistics"&&P.me.isAdmin)render();});
   let accounts = [], sessions = [], presenceError = false;
   let reports = [];
   let announcementRequests = [];
@@ -480,6 +481,7 @@
     offs.forEach((f) => f());
     offs = [];
     if (P.me.isAdmin) {
+      P.loadPlatformUsage();
       offs.push(db.collection("portalSessions").onSnapshot(snapshot=>{sessions=snapshot.docs.map(d=>d.data());presenceError=false;if(section==="Statistics")render();},()=>{sessions=[];presenceError=true;if(section==="Statistics")render();}));
       offs.push(
         P.watch(db.collection("users"), rows => {accounts = rows; render();}, P.root("admin")),
@@ -506,7 +508,7 @@
         ),
       );
     } else {
-      accounts = []; sessions = [];
+      accounts = []; sessions = []; P.platformUsage=null;
       reports = [];
       announcementRequests = [];
       apps = [];

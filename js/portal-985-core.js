@@ -36,6 +36,8 @@
   };
   P.icon = (name) => {
     const paths = {
+      location: "M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+      users: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
       calendar: "M4 5h16v16H4zM4 10h16M8 3v4M16 3v4",
       ticket: "M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM15 6v12",
       external: "M14 3h7v7M21 3 10 14M10 3H3v18h18v-7",

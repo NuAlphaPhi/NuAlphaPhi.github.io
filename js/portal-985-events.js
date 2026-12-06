@@ -76,6 +76,9 @@
       );
       const footer=P.el('div','p-event-card__footer');
       footer.append(P.el('span','p-event-card__capacity',(e.reservedSeats||0)+(e.capacity?' of '+e.capacity:'')+' reserved'+(e.waitlistCount?' · '+e.waitlistCount+' waitlisted':'')),P.button('View event →',()=>P.openEvent(e.id),'p-event-card__open'));
+      card.tabIndex=0;card.setAttribute('role','link');card.setAttribute('aria-label','View event: '+e.title);
+      card.onclick=ev=>{if(!ev.target.closest('button,a,input,select,textarea'))P.openEvent(e.id);};
+      card.onkeydown=ev=>{if(ev.target===card&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();P.openEvent(e.id);}};
       card.append(footer);grid.append(card);
     });
     root.append(grid);
@@ -361,15 +364,15 @@
         throw Error("This event is unavailable.");
       const e = { id, ...snap.data() },
         organizer = e.hostUid === P.uid || e.collaboratorIds?.includes(P.uid);
-      const hero=P.el('div','p-event-hero'),intro=P.el('div','p-event-intro');
-      intro.append(P.el('span','p-event-eyebrow','BROTHERHOOD EVENT'),P.el('h1','',e.title),P.el('p','p-muted',hostedBy(e)));
-      const hosts=P.row();hostIDs(e).forEach(uid=>hosts.append(P.author(uid,hostName(e,uid))));intro.append(hosts);
-      const facts=P.el('div','p-event-facts');
-      facts.append(P.el('p','',P.when(e.start)+(e.end?' — '+P.when(e.end):'')),P.el('p','',e.locationTBD?'Location to be announced':e.location));
-      intro.append(facts);hero.append(P.image(e.coverPath,'p-event-cover',e.title),intro);box.append(hero);
-      const about=P.el('section','p-event-about');about.append(P.el('h2','','About the event'),P.text(e.description));box.append(about);
-      const limits=P.el('p','p-event-limits','RSVP by '+P.when(e.deadline)+' · '+(e.capacity?(e.reservedSeats||0)+'/'+e.capacity+' places reserved':'No capacity limit')+' · '+(e.plusOnes?'Plus-ones welcome'+(e.plusOneLimit?' (up to '+e.plusOneLimit+')':''):'No plus-ones'));
-      box.append(limits);
+      box.classList.add('p-invitation');
+      const intro=P.el('div','p-event-intro'),side=P.el('aside','p-invitation-side'),details=P.el('div','p-invitation-details');
+      const dateOptions={timeZone:e.timeZone||'America/New_York'};
+      intro.append(P.el('span','p-event-eyebrow','BROTHERHOOD EVENT'),P.el('h1','',e.title),P.el('p','p-invitation-date',P.date(e.start).toLocaleDateString('en-US',{...dateOptions,weekday:'long',month:'long',day:'numeric',year:'numeric'})),P.el('p','p-muted',P.date(e.start).toLocaleTimeString('en-US',{...dateOptions,hour:'numeric',minute:'2-digit',timeZoneName:'short'})));
+      if(e.end)intro.append(P.el('p','p-muted p-invitation-end','Ends '+P.date(e.end).toLocaleString('en-US',{...dateOptions,dateStyle:'full',timeStyle:'short'})));
+      const hosts=P.row();hosts.classList.add('p-invitation-hosts');hostIDs(e).forEach(uid=>{const b=P.person(uid)||{},host=P.author(uid,hostName(e,uid));host.title=[b.firstName,b.lastName].filter(Boolean).join(' ')||hostName(e,uid);hosts.append(host);});details.append(P.el('p','p-muted','Hosted by'),hosts);
+      const facts=P.el('div','p-invitation-facts');
+      for(const [label,value,icon] of [['Location',e.locationTBD?'TBD':e.location||'TBD','location'],['Capacity',e.capacity==null?'No capacity limit':Math.max(0,e.capacity-(e.reservedSeats||0))+' of '+e.capacity+' spots left','users'],['RSVP',P.date(e.deadline)<=new Date()||P.date(e.start)<=new Date()?'RSVP closed':'RSVP by '+P.when(e.deadline),'calendar'],['Guest policy',e.plusOnes?'Plus-ones welcome'+(e.plusOneLimit?' · Up to '+e.plusOneLimit+' per brother':''):'Brothers only','shield']]){const fact=P.el('div','p-invitation-fact'),text=P.el('div');text.append(P.el('small','p-muted',label),P.el('div','',value));fact.append(P.icon(icon),text);facts.append(fact);}details.append(facts);
+      const about=P.el('section','p-event-about');about.append(P.el('h2','','About this event'),P.text(e.description));details.append(about);side.append(P.image(e.coverPath,'p-event-cover',e.title));box.append(intro,side,details);
       const actions = P.row();actions.classList.add("p-event-actions");
       if (organizer || P.me.isAdmin)
         actions.append(
@@ -441,9 +444,9 @@
         actions.append(a);
       }
       if(organizer && e.hostUid!==P.uid && !P.me.isAdmin) managementMenu.querySelector('.danger')?.remove();
-      box.append(actions);
+      intro.append(actions);
       if(e.status==='published'){
-        const tools=P.el('div','p-event-tools');box.append(tools);P.eventTools(e,tools);const quick=tools.querySelector('.p-event-quick-actions');if(quick)actions.prepend(quick);
+        const tools=P.el('div','p-event-tools');side.append(tools);P.eventTools(e,tools);const calendar=tools.querySelector('[aria-label="Calendar"]');if(calendar)actions.prepend(calendar);actions.prepend(P.eventAction('Share event','send',()=>P.run(box,async()=>{try{if(navigator.share)await navigator.share({title:e.title,url:'https://nualphaphi.com/event/'+id});else{await navigator.clipboard.writeText('https://nualphaphi.com/event/'+id);P.toast('Link copied');}}catch(error){if(error.name!=='AbortError')throw error;}})));
         if(organizer||P.me.isAdmin)managementMenu.append(P.button('Send attendee announcement',()=>{
           const content=P.el('div'),field=P.field('Announcement','textarea');field.input.maxLength=1500;
           content.append(field.wrap,P.button('Send to attendees',()=>P.run(content,async()=>{await P.event('announce',id,{body:field.input.value});d.close();P.toast('Announcement sent');})));const d=P.dialog('Event announcement',content);
@@ -470,17 +473,22 @@
         ],
         ["going", "maybe", "busy"].includes(own.status) ? own.status : "going",
       );
-      rsvp.append(status.wrap);
+      status.wrap.hidden=true;rsvp.append(status.wrap);const choices=P.el('div','p-invitation-choices');
+      for(const [value,label,icon] of [['going','Going','✓'],['maybe','Maybe','?'],['busy','Busy','−']]){const b=P.button('',()=>{status.input.value=value;syncChoice();},'p-btn');b.dataset.status=value;b.append(P.el('span','',icon),P.el('span','',label));b.disabled=P.date(e.start)<=new Date()||(P.date(e.deadline)<=new Date()&&(value!=='busy'||!own.status));choices.append(b);}rsvp.append(choices);
+      function syncChoice(){choices.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.status===status.input.value)));guests.hidden=status.input.value!=='going';if(addGuestButton)addGuestButton.hidden=guests.hidden;}
+      let addGuestButton;
+
       const guestRows = [];
       function addGuest(g = {}) {
         const row = P.el("div", "p-card"),
-          name = P.field("Guest full name", "text", g.name),
+          firstName = P.field("First name", "text", g.firstName||g.name?.split(/\s+/)[0]),
+          lastName = P.field("Last name", "text", g.lastName||g.name?.split(/\s+/).slice(1).join(" ")),
+          relationship = P.field("Relationship to you", "text", g.relationship),
           phone = P.field("Guest phone", "tel", g.phone);
-        const item = { row, name, phone };
+        const item = { row, firstName, lastName, phone, relationship };
         guestRows.push(item);
         row.append(
-          name.wrap,
-          phone.wrap,
+          firstName.wrap,lastName.wrap,phone.wrap,relationship.wrap,
           P.button("Remove", () => {
             guestRows.splice(guestRows.indexOf(item), 1);
             row.remove();
@@ -491,7 +499,7 @@
       if (e.plusOnes) {
         rsvp.append(
           guests,
-          P.button("Add plus-one", () => addGuest()),
+          addGuestButton=P.button("Add plus-one", () => {if(e.plusOneLimit!=null&&guestRows.length>=e.plusOneLimit){P.toast("Guest limit reached");return;}addGuest();}),
         );
         (own.guests || []).forEach(addGuest);
       }
@@ -505,7 +513,7 @@
                 guests:
                   status.input.value === "going"
                     ? guestRows.map((g) => ({
-                        name: g.name.input.value,
+                        firstName: g.firstName.input.value,lastName:g.lastName.input.value,relationship:g.relationship.input.value,
                         phone: g.phone.input.value,
                       }))
                     : [],
@@ -516,7 +524,7 @@
           "p-btn primary",
         ),
       );
-      const body=P.el('div','p-event-body');body.append(community,rsvp);box.append(body);
+      syncChoice();if(P.date(e.start)<=new Date()||P.date(e.deadline)<=new Date()&&!own.status){rsvp.replaceChildren(P.el('h3','','RSVP closed'),P.el('p','p-muted',own.status?'Your response: '+own.status:'New responses are no longer accepted.'));}side.insertBefore(rsvp,side.querySelector('.p-event-tools'));details.append(community);
       await loadCommunity();
       async function loadCommunity() {
         community.replaceChildren();
@@ -531,18 +539,18 @@
             P.empty("RSVP to see who is going, maybe, busy, or waitlisted."),
           );
         const rows = P.el("div", "p-event-activity");
-        community.append(P.el("h3", "", "Conversation"),rows);
+        community.append(P.el("h3", "", "Comments & activity"),rows);
         function drawRows(data) {
           data.rows.forEach((r) => {
             const item = P.el("div", r.kind === "comment" ? "p-event-comment" : "p-event-system-note");
             item.append(
-              P.el("strong", "", r.name),
+              r.uid?P.author(r.uid,r.name):P.el("strong", "", r.name),
               P.el("small", "", " · " + P.when(r.createdAt)),
               P.text(
                 r.kind === "comment"
                   ? r.body
                   : r.name +
-                      " RSVP’d " +
+                      (r.previousStatus?" updated their RSVP to ":" RSVP’d ") +
                       r.status +
                       (r.plusOneCount
                         ? " · " + r.plusOneCount + " guests"
@@ -561,6 +569,7 @@
                   }),
                 ),
               );
+            if(r.kind==='comment'&&P.me.isAdmin)item.append(P.button('Delete comment',()=>P.run(item,async()=>{if(await P.confirm('Delete this comment?')){await P.event('deleteComment',id,{commentID:r.id});await loadCommunity();}}),'p-btn danger'));
             rows.append(item);
           });
           if (data.next) {
@@ -578,7 +587,7 @@
         drawRows(c);
         const comment = P.field("Leave a comment", "textarea");
         comment.input.maxLength = 1500;
-        community.append(
+        const composer=P.el("div","p-event-composer");composer.append(
           comment.wrap,
           P.button(
             "Comment",
@@ -590,13 +599,14 @@
             "p-btn primary",
           ),
         );
+        community.insertBefore(composer,rows);
       }
       async function attendees(root, cursor) {
         const data = await P.event("attendees", id, { cursor });
         for (const status of ["going", "maybe", "busy", "waitlist"]) {
           const people = data.rows.filter((p) => p.status === status);
           if (!people.length) continue;
-          root.append(P.el("h4", "", ({going:"Going",maybe:"Maybe",busy:"Not going",waitlist:"Waitlisted"})[status]));
+          root.append(P.el("h4", "", ({going:"Going",maybe:"Maybe",busy:"Busy",waitlist:"Waitlisted"})[status]));
           people.forEach((p) =>
             root.append(
               P.row(

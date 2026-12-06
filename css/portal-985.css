@@ -1706,3 +1706,5 @@ button.p-chapter-person:hover { background:var(--grey-50); }
  .p-crossing-toolbar > .p-field {flex:1 1 calc(50% - 6px)}
  .p-crossing-toolbar > .p-btn {width:100%}
 }
+
+.p-event-card{cursor:pointer}.p-event-card:focus-visible{outline:2px solid var(--portal-button,#b76883);outline-offset:4px}.p-usage-filters{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}.p-usage-filters button[aria-pressed=true]{background:var(--portal-button,#963450);color:white}.p-usage-list{max-height:600px;overflow:auto}.p-usage-detail{font-size:12px;line-height:1.8}.p-usage-detail strong{font-size:14px}
