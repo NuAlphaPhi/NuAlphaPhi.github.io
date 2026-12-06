@@ -43,3 +43,14 @@ test('portrait editor rotates, crops and uploads the edited canvas',async()=>{
  await buttons.find(b=>b.textContent==='Save portrait').onclick();
  assert.equal(uploaded.edited,true);assert.equal(stored.updatedBy,'admin');
 });
+test('leadership section order includes roster-only directors and cross-chapter advisors',()=>{
+ const {document}=parseHTML('<html><body><div id="panel-leadership"></div></body></html>'),callbacks={};
+ const P={uid:'viewer',me:{isAdmin:false},chapters:['Alpha','Kappa'],rosterData:{people:[]},ready:f=>f(),watch:(q,f)=>callbacks[q]=f,person:()=>({pledgeName:'Account Brother'}),rosterPerson:()=>({pledgeName:'Roster Brother',fullName:'No Account',chapter:'Beta'}),name:b=>b.pledgeName,profile:()=>{},el:(tag,cls='',text='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e;},button:(t,f,c)=>{const e=P.el('button',c,t);e.onclick=f;return e;},icon:()=>P.el('svg'),avatar:()=>P.el('img')};
+ vm.runInNewContext(fs.readFileSync('js/portal-leadership.js','utf8'),{P985:P,document,db:{doc:x=>x,collection:x=>x}});
+ callbacks['organization/leadership']({slots:{'director-roster_r':'roster_r','director-a':'a','chapterAdvisor-Alpha-roster_r':'roster_r','chapterAdvisor-Alpha-a':'a','chapterAdvisor-Kappa-a':'a'}});
+ assert.deepEqual([...document.querySelectorAll('section > h2')].map(e=>e.textContent),['Board of Directors','National Board','National Interns','Chapter Advisors','Chapter Presidents']);
+ const sections=[...document.querySelectorAll('section')];assert.equal(sections[0].querySelectorAll('article').length,2);assert.equal(sections[3].querySelectorAll('article').length,3);assert.match(sections[3].textContent,/Roster Brother/);
+ callbacks.leadershipTerms([{uid:'roster_r',slot:'director-roster_r',startDate:'2024',endDate:'2025'},{uid:'a',slot:'chapterAdvisor-Alpha-a',startDate:'2024',endDate:'2025'}]);
+ [...document.querySelectorAll('button')].find(b=>b.textContent==='Past Boards').click();
+ assert.equal([...document.querySelectorAll('section')][4].querySelectorAll('article').length,0);
+});

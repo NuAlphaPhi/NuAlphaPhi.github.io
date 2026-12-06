@@ -28,7 +28,7 @@ P.renderRosterProfile=(uid,root)=>{
  if(P.me.isAdmin)actions.append(P.button('Edit Profile',()=>P.editRosterEntry(b)));
  intro.append(actions,P.el('h2','p-profile-realname',b.fullName||b.pledgeName));
  if(b.pledgeName)intro.append(P.el('span','p-profile-handle','@'+b.pledgeName));
- const roles=Object.entries(slots).filter(([,value])=>value===uid).map(([key])=>key==='warden'?'Pledge Warden':key.startsWith('master-')?'Pledge Master':key.startsWith('president-')?'Chapter President':key.startsWith('intern-')?'National Intern':key.startsWith('advisor-')?'Alumni Advisor':key.replace(/^national-/,'National ').replace(/([a-z])([A-Z])/g,'$1 $2'));
+ const roles=Object.entries(slots).filter(([,value])=>value===uid).map(([key])=>key.startsWith('director-')?'Board of Directors':key.startsWith('chapterAdvisor-')?key.split('-')[1]+' Chapter Advisor':key==='warden'?'Pledge Warden':key.startsWith('master-')?'Pledge Master':key.startsWith('president-')?'Chapter President':key.startsWith('intern-')?'National Intern':key.startsWith('advisor-')?'Alumni Advisor':key.replace(/^national-/,'National ').replace(/([a-z])([A-Z])/g,'$1 $2'));
  if(/^alpha(?: class)?$/i.test(b.pledgeClass))roles.unshift(b.chapter==='Alpha'?'Founding Father':'Founder');
  intro.append(P.profileStatusBadges(b));
  if(roles.length){const titles=P.el('div','p-profile-titles');roles.forEach(role=>titles.append(P.el('span','p-profile-title',role)));intro.append(titles);}

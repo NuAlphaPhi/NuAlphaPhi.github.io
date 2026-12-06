@@ -9,7 +9,7 @@ function render(){
  const tabs=P.el('div','p-leadership-tabs');tabs.setAttribute('role','tablist');
  [['current','Current Leadership'],['past','Past Boards']].forEach(([id,label])=>{const tab=P.button(label,()=>{boardView=id;render();},'p-leadership-tab');tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(boardView===id));tabs.append(tab);});
  root.replaceChildren(header,tabs);
- const past=terms.filter(t=>t.endDate&&(seats.some(s=>s[0]===t.slot)||t.slot.startsWith('intern-')||t.slot.startsWith('president-')));
+ const past=terms.filter(t=>t.endDate&&(seats.some(s=>s[0]===t.slot)||t.slot.startsWith('intern-')||t.slot.startsWith('president-')||t.slot.startsWith('director-')||t.slot.startsWith('chapterAdvisor-')));
  let visible=[];
  if(boardView==='past'){
  const years=new Set();past.forEach(t=>{const end=Number(String(t.endDate).slice(0,4)),start=Number(String(t.startDate||t.endDate).slice(0,4));if(start>=1900&&end<=9999)for(let y=start;y<Math.max(start+1,end);y++)years.add(String(y));});
@@ -28,19 +28,19 @@ function render(){
  if(P.me?.isAdmin){const controls=P.el('div','p-leadership-controls');const edit=P.button('',()=>editTerm(term||{slot:id,uid}),'p-leadership-term-edit');edit.title='Edit leadership term';edit.setAttribute('aria-label',edit.title);edit.append(P.icon('edit'));controls.append(edit);
  const photo=P.button('',()=>editPortrait(uid),'p-leadership-photo-button');photo.title=portrait?'Change leadership portrait':'Add leadership portrait';photo.setAttribute('aria-label',photo.title);photo.append(P.icon('photo'));controls.append(photo);top.append(controls);}
  return card;};
- const group=(title,entries)=>{if(!entries.length)return;const section=P.el('section','p-leadership-section'),grid=P.el('div','p-leadership-grid');section.append(P.el('h2','',title),grid);entries.forEach(([id,label,uid,term])=>grid.append(cardFor(id,label,uid,term)));root.append(section);};
- if(boardView==='current'){const entries=list=>list.map(([id,label])=>[id,label,slots[id],terms.find(t=>t.slot===id&&t.uid===slots[id]&&!t.endDate)]);group('National Board',entries(seats));group('National Interns',entries(Object.keys(slots).filter(k=>k.startsWith('intern-')&&slots[k]).map(k=>[k,'National Intern'])));group('Chapter Presidents',entries(P.chapters.map(c=>['president-'+c,c+' Chapter'])));}
- else{const entries=items=>items.map(t=>[t.slot,roleName(t.slot),t.uid,t]);group('National Board',entries(visible.filter(t=>seats.some(s=>s[0]===t.slot)).sort((a,b)=>seats.findIndex(s=>s[0]===a.slot)-seats.findIndex(s=>s[0]===b.slot))));group('National Interns',entries(visible.filter(t=>t.slot.startsWith('intern-'))));group('Chapter Presidents',entries(visible.filter(t=>t.slot.startsWith('president-'))));}
+ const group=(title,entries)=>{const section=P.el('section','p-leadership-section'),grid=P.el('div','p-leadership-grid');section.append(P.el('h2','',title),grid);entries.forEach(([id,label,uid,term])=>grid.append(cardFor(id,label,uid,term)));if(!entries.length)grid.append(P.el('p','p-muted','No appointments yet.'));root.append(section);};
+ if(boardView==='current'){const entries=list=>list.map(([id,label])=>[id,label,slots[id],terms.find(t=>t.slot===id&&t.uid===slots[id]&&!t.endDate)]);group('Board of Directors',entries(Object.keys(slots).filter(k=>k.startsWith('director-')&&slots[k]).map(k=>[k,'Director'])));group('National Board',entries(seats));group('National Interns',entries(Object.keys(slots).filter(k=>k.startsWith('intern-')&&slots[k]).map(k=>[k,'National Intern'])));group('Chapter Advisors',entries(P.chapters.flatMap(c=>Object.keys(slots).filter(k=>k.startsWith('chapterAdvisor-'+c+'-')&&slots[k]).map(k=>[k,c+' Chapter Advisor']))));group('Chapter Presidents',entries(P.chapters.map(c=>['president-'+c,c+' Chapter'])));}
+ else{const entries=items=>items.map(t=>[t.slot,roleName(t.slot),t.uid,t]);group('Board of Directors',entries(visible.filter(t=>t.slot.startsWith('director-'))));group('National Board',entries(visible.filter(t=>seats.some(s=>s[0]===t.slot)).sort((a,b)=>seats.findIndex(s=>s[0]===a.slot)-seats.findIndex(s=>s[0]===b.slot))));group('National Interns',entries(visible.filter(t=>t.slot.startsWith('intern-'))));group('Chapter Advisors',entries(visible.filter(t=>t.slot.startsWith('chapterAdvisor-'))));group('Chapter Presidents',entries(visible.filter(t=>t.slot.startsWith('president-'))));}
 }
 function personFor(uid){return uid.startsWith('roster_')?P.rosterPerson?.(uid)||P.rosterData?.people.find(p=>p.id===uid.slice(7))||{}:P.person(uid)||{};}
 function fullName(p){return [p.firstName,p.middleName,p.lastName].filter(Boolean).join(' ')||p.fullName||'';}
-function roleName(slot){return seats.find(s=>s[0]===slot)?.[1]||(slot.startsWith('intern-')?'National Intern':slot.startsWith('president-')?slot.slice(10)+' Chapter President':slot);}
+function roleName(slot){return seats.find(s=>s[0]===slot)?.[1]||(slot.startsWith('director-')?'Director':slot.startsWith('chapterAdvisor-')?slot.split('-')[1]+' Chapter Advisor':slot.startsWith('intern-')?'National Intern':slot.startsWith('president-')?slot.slice(10)+' Chapter President':slot);}
 function editTerm(term){
  if(!P.me?.isAdmin)return;
  const box=P.el('form','p-leadership-editor'),role=P.el('select'),search=P.el('input'),results=P.el('div','p-term-results');
  let selected=term?.uid||'';
- [...seats,['intern','National Intern'],...P.chapters.map(c=>['president-'+c,c+' Chapter President'])].forEach(([id,name])=>{const o=P.el('option','',name);o.value=id;role.append(o);});
- role.value=term?.slot?.startsWith('intern-')?'intern':term?.slot||seats[0][0];role.disabled=!!term;
+ [['director','Board of Directors'],...seats,['intern','National Intern'],...P.chapters.map(c=>['chapterAdvisor-'+c,c+' Chapter Advisor']),...P.chapters.map(c=>['president-'+c,c+' Chapter President'])].forEach(([id,name])=>{const o=P.el('option','',name);o.value=id;role.append(o);});
+ role.value=term?.slot?.startsWith('director-')?'director':term?.slot?.startsWith('chapterAdvisor-')?term.slot.split('-').slice(0,2).join('-'):term?.slot?.startsWith('intern-')?'intern':term?.slot||seats[0][0];role.disabled=!!term;
  const field=(label,input)=>{const wrap=P.el('label','p-term-field');wrap.append(P.el('span','',label),input);return wrap;};
  search.type='search';search.placeholder='Search name or pledge name';search.value=term?(personFor(selected).pledgeName||fullName(personFor(selected))):'';search.disabled=!!term;
  search.oninput=()=>{selected='';results.replaceChildren();const query=search.value.toLowerCase().trim();if(!query)return;[...(P.roleCandidates?.()||P.brothers),...(P.rosterData?.people||[]).filter(p=>p.disaffiliated||p.fallen).map(p=>P.rosterPerson(p.id))].filter(p=>(P.name(p)+' '+fullName(p)+' '+p.chapter).toLowerCase().includes(query)).slice(0,12).forEach(p=>results.append(P.button(P.name(p)+' · '+fullName(p)+' · '+p.chapter,()=>{selected=p.uid;search.value=P.name(p)+' · '+fullName(p);results.replaceChildren();},'p-name')));};
@@ -52,7 +52,7 @@ function editTerm(term){
  box.onsubmit=e=>{e.preventDefault();P.run(box,async()=>{
  if(!selected)throw Error('Select a brother from the results.');
  if(!start.value||end.value&&Number(end.value)<=Number(start.value))throw Error('Choose a start year and an end year at least one year later.');
- const slot=term?.slot||(role.value==='intern'?'intern-'+selected:role.value),current=slots[slot]||'';
+ const slot=term?.slot||(['intern','director'].includes(role.value)||role.value.startsWith('chapterAdvisor-')?role.value+'-'+selected:role.value),current=slots[slot]||'';
  save.disabled=true;
  try{
  if(!end.value&&current!==selected){

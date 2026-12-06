@@ -241,10 +241,19 @@
       });
     }
     if (section === "Leadership") {
-      const national = group(content, "National board", "Assign national officers and interns.");
-      seats.forEach(([slot,label]) => national.append(seatCard(slot,label)));
-      const presidents = group(content, "Chapter presidents", "One president for each chapter, Alpha through Kappa.");
-      P.chapters.forEach(chapter => presidents.append(seatCard("president-" + chapter, chapter + " Chapter President", chapter)));
+      const multiple=(title,prefix)=>{
+        const grid=group(content,title,"Choose any brother, including brothers without portal accounts.");
+        grid.append(P.button("Add "+title,()=>choose(title,uid=>P.call("manageLeadership",{action:"assign",slot:prefix+uid,uid,expectedUid:slots[prefix+uid]||""}),()=>true,true)));
+        Object.entries(slots).filter(([key])=>key.startsWith(prefix)).forEach(([key,uid])=>grid.append(P.row(P.author(uid),P.button("Remove",()=>P.run(grid,()=>P.call("manageLeadership",{action:"assign",slot:key,uid:"",expectedUid:uid}))))));
+      };
+      multiple("Board of Directors","director-");
+      const national=group(content,"National Board","Assign national officers.");
+      seats.forEach(([slot,label])=>national.append(seatCard(slot,label)));
+      multiple("National Interns","intern-");
+      group(content,"Chapter Advisors","Advisors may come from any chapter. Multiple advisors can serve each chapter.");
+      P.chapters.forEach(chapter=>multiple(chapter+" Advisors","chapterAdvisor-"+chapter+"-"));
+      const presidents=group(content,"Chapter Presidents","One president for each chapter.");
+      P.chapters.forEach(chapter=>presidents.append(seatCard("president-"+chapter,chapter+" Chapter President",chapter)));
     }
     if (section === "Pledging") {
       group(content, "National pledge warden", "One warden oversees pledging across the organization.").append(seatCard("warden", "National Pledge Warden"));
@@ -253,7 +262,7 @@
         [1,2].forEach(n => grid.append(seatCard("master-" + chapter + "-" + n, "Pledge Master " + n, chapter)));
       });
     }
-    if (section === "Leadership" || section === "Alumni advisors") {
+    if (section === "Alumni advisors") {
       for (const [prefix, label] of [
         ...(section === "Leadership" ? [["intern-", "National Interns"]] : [["advisor-", "Alumni Advisors"]]),
       ]) {
