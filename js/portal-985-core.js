@@ -236,6 +236,7 @@
     const img = P.el("img", cls);
     img.alt = alt;
     img.loading = "lazy";
+    img.decoding = "async";
     P.url(path)
       .then((u) => (img.src = u))
       .catch(() => {
@@ -500,6 +501,7 @@
         auth.signOut();
         return;
       }
+      d = window.napPreviewProfile(d, uid);
       const changed = P.me.isAdmin !== d.isAdmin;
       P.me = d;
       NAP_CURRENT_PROFILE = d;

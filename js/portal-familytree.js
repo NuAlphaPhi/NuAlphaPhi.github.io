@@ -211,9 +211,14 @@
   var MIN_ZOOM = 0.25;
   var MAX_ZOOM = 2.5;
 
+  var transformFrame = 0;
   function applyTransform() {
-    var g = document.getElementById("familytreeViewport");
-    if (g) g.setAttribute("transform", "translate(" + panX + "," + panY + ") scale(" + zoom + ")");
+    if (transformFrame) return;
+    transformFrame = requestAnimationFrame(function () {
+      transformFrame = 0;
+      var g = document.getElementById("familytreeViewport");
+      if (g) g.setAttribute("transform", "translate(" + panX + "," + panY + ") scale(" + zoom + ")");
+    });
   }
 
   function clamp(n, lo, hi) {

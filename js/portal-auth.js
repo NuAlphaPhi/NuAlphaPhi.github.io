@@ -2,6 +2,34 @@
 (function () {
   "use strict";
 
+  // Session-local presentation mode. Never write preview flags to the user document.
+  window.napPreviewProfile = function (profile, uid) {
+    var enabled = profile?.isAdmin === true && sessionStorage.getItem("nap-member-preview:" + uid) === "1";
+    window.NAP_MEMBER_PREVIEW = enabled;
+    var bar = document.getElementById("napMemberPreviewBar");
+    if (profile?.isAdmin === true) {
+      if (!bar) {
+        bar = document.createElement("div");
+        bar.id = "napMemberPreviewBar";
+        bar.style.cssText = "position:sticky;top:0;z-index:1000;display:flex;align-items:center;justify-content:center;gap:16px;flex-wrap:wrap;padding:10px 16px;background:#800020;color:#fff;font:500 13px system-ui";
+        document.body.prepend(bar);
+      }
+      bar.replaceChildren();
+      var label = document.createElement("span");
+      label.textContent = enabled ? "Member preview · Your account permissions are unchanged" : "Administrator view";
+      var button = document.createElement("button");
+      button.type = "button";
+      button.textContent = enabled ? "Exit preview" : "Preview as member";
+      button.style.cssText = "border:1px solid #ffffff55;border-radius:999px;background:#ffffff18;color:white;padding:7px 13px;font:600 13px system-ui;cursor:pointer";
+      button.onclick = function () {
+        sessionStorage.setItem("nap-member-preview:" + uid, enabled ? "0" : "1");
+        window.location.assign("/portal-home");
+      };
+      bar.append(label, button);
+    } else if (bar) bar.remove();
+    return enabled ? Object.assign({}, profile, { isAdmin: false }) : profile;
+  };
+
   var portalApp = document.getElementById("portal-app");
   var portalPledgeName = document.getElementById("portalPledgeName");
   var portalUserAvatar = document.getElementById("portalUserAvatar");
@@ -355,6 +383,7 @@
         return;
       }
 
+      profile = window.napPreviewProfile(profile, user.uid);
       window.NAP_CURRENT_PROFILE = profile;
       startBrothers();
 
@@ -381,6 +410,7 @@
           auth.signOut();
           return;
         }
+        updated = window.napPreviewProfile(updated, user.uid);
         window.NAP_CURRENT_PROFILE = updated;
         window.NAP_AUTH_READY_DETAIL = { uid: user.uid, profile: updated };
         if (adminNavBtn) adminNavBtn.hidden = updated.isAdmin !== true;
