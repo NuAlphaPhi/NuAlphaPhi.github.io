@@ -134,6 +134,9 @@
   var signupError = document.getElementById("signup-error");
 
   if (signupForm) {
+    const birthInput=document.getElementById('portal-signup-birthday');
+    const birthParts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
+    birthInput.max=`${birthParts.year}-${birthParts.month}-${birthParts.day}`;
     signupForm.addEventListener("submit", function (e) {
       e.preventDefault();
       hideError(signupError);
@@ -155,7 +158,9 @@
 
       Promise.resolve().then(async function () {
           const fields={firstName,lastName,middleName:'',notifications:true};
-          for(const key of ['phone','pledgeName','pledgeClass','pledgeNumber','chapter'])fields[key]=document.getElementById('portal-signup-'+key).value.trim();
+          for(const key of ['phone','pledgeName','pledgeClass','pledgeNumber','chapter','birthday'])fields[key]=document.getElementById('portal-signup-'+key).value.trim();
+          const birthdayDate=/^\d{4}-\d{2}-\d{2}$/.test(fields.birthday)?new Date(fields.birthday+'T00:00:00Z'):null;
+          if(!birthdayDate||!Number.isFinite(birthdayDate.getTime())||birthdayDate.toISOString().slice(0,10)!==fields.birthday||fields.birthday<birthInput.min||fields.birthday>birthInput.max)throw Error('Enter a valid date of birth that is not in the future.');
           const selector=document.getElementById('portal-signup-country');
           const code=selector.value==='custom'?document.getElementById('portal-signup-custom-code').value.trim():selector.value;
           fields.phone=window.napPhone.canonical(fields.phone,code);

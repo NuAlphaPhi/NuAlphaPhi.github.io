@@ -160,7 +160,7 @@
           P.el(
             "p",
             "p-muted",
-            [a.email, a.phone, a.status].filter(Boolean).join(" · "),
+            [a.email, a.phone, a.birthday ? 'Date of birth: '+a.birthday : '', a.status].filter(Boolean).join(" · "),
           ),
         );
         const note = P.field(
