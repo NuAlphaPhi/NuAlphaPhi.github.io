@@ -621,7 +621,7 @@ match /locationPreferences/{uid} {
 match /memberSettings/{uid} { allow read: if request.auth != null && request.auth.uid == uid; allow write: if false; }
 match /privateProfileContacts/{uid} { allow read, write: if false; }
 match /brotherLocations/{uid} {
-  allow read: if isSocialMember();
+  allow read: if isSocialMember() && request.auth.uid == uid;
   allow create, update: if isSocialMember() && request.auth.uid == uid
     && (!exists(/databases/$(database)/documents/memberSettings/$(uid)) || 'everyone' in get(/databases/$(database)/documents/memberSettings/$(uid)).data.get('privacy', {}).get('location', ['everyone']))
     && get(/databases/$(database)/documents/locationPreferences/$(uid)).data.enabled == true

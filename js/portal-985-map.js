@@ -4,7 +4,7 @@
   let map,
     layer,
     rows = [],
-    filter = "";
+    filter = "", chapterFilter = "all", statusFilter = "all";
   P.ready(() => {
     const root = P.root("globe");
     root.replaceChildren(
@@ -22,7 +22,33 @@
       count = P.el("p", "p-map-count");
     canvas.id = "p985-world-map";
     canvas.setAttribute("aria-label", "Map of approximate brother locations");
-    side.append(search.wrap, count, list);
+    const chapters=['Alpha','Beta','Gamma','Delta','Epsilon','Zeta','Eta','Theta','Iota','Kappa'];
+    const chapter=P.select('Chapter',[['all','All chapters'],...chapters], 'all');
+    const status=P.select('Status',[['all','All brothers'],['active','Actives'],['alumni','Alumni']], 'all');
+    chapter.input.onchange=()=>{chapterFilter=chapter.input.value;draw();};
+    status.input.onchange=()=>{statusFilter=status.input.value;draw();};
+    side.append(search.wrap,chapter.wrap,status.wrap,count,list);
+    const privacy=P.el('details','p-card'),privacyTitle=P.el('summary','','My location privacy');privacy.append(privacyTitle);
+    const enabled=P.field('Share my approximate area','checkbox');enabled.input.checked=false;
+    const audience=P.select('Share with',[['all','All brothers'],['active','Active brothers only'],['alumni','Alumni only']],'all');
+    const hideSearch=P.field('Hide from specific brothers','search'),hiddenList=P.el('div'),privacyMessage=P.el('p','p-muted');
+    hiddenList.style.maxHeight='280px';hiddenList.style.overflowY='auto';
+    let hiddenUIDs=new Set(),privacyReady=false;
+    function drawHidden(){hiddenList.replaceChildren();const q=hideSearch.input.value.trim().toLowerCase();
+      for(const b of P.brothers.filter(b=>b.uid!==P.uid&&[P.name(b),b.firstName,b.lastName,b.chapter].join(' ').toLowerCase().includes(q))){
+        const label=P.el('label','p-row'),check=P.el('input');check.type='checkbox';check.checked=hiddenUIDs.has(b.uid);check.onchange=()=>{check.checked?hiddenUIDs.add(b.uid):hiddenUIDs.delete(b.uid);};
+        label.append(check,P.el('span','',P.name(b)+' · '+[b.firstName,b.lastName].filter(Boolean).join(' ')+' · '+(b.chapter||'')));hiddenList.append(label);
+      }
+    }
+    hideSearch.input.oninput=drawHidden;
+    const savePrivacy=P.button('Save location privacy',async()=>{if(!privacyReady)return;savePrivacy.disabled=true;privacyMessage.textContent='Saving…';try{
+      await P.call('locationSharingSettings',{action:'save',enabled:enabled.input.checked,audience:audience.input.value,hiddenUIDs:[...hiddenUIDs]});
+      rows=[];draw();await refreshLocations();privacyMessage.textContent='Location privacy saved.';document.dispatchEvent(new Event('p985:privacy'));
+    }catch(e){privacyMessage.textContent=e.message;}finally{savePrivacy.disabled=false;}});savePrivacy.disabled=true;
+    privacy.append(enabled.wrap,P.el('p','p-muted','Off by default. Turn sharing on here, then open 985 with location permission to update your approximate city or neighborhood—not your precise location. Updates occur at most once every seven days when you open the app; never in the background. Turning it off removes your saved area.'),audience.wrap,hideSearch.wrap,hiddenList,P.el('p','p-muted','Blocked brothers cannot see your area, and you cannot see theirs. Existing profile privacy restrictions also apply.'),savePrivacy,privacyMessage);
+    root.append(privacy);
+    P.call('locationSharingSettings',{action:'read'}).then(d=>{enabled.input.checked=d.enabled===true;audience.input.value=d.audience||'all';hiddenUIDs=new Set(d.hiddenUIDs||[]);privacyReady=true;savePrivacy.disabled=false;drawHidden();}).catch(e=>{privacyMessage.textContent=e.message;});
+    document.addEventListener('p985:people',drawHidden);
     layout.append(canvas, side);
     root.append(
       layout,
@@ -40,7 +66,7 @@
       P.button("Fit brothers", () => {
         refreshLocations();ensure();
         const points = rows
-          .filter((r) => P985Policy.freshArea(r) && !P.blocks.has(r.id))
+          .filter(matches)
           .map((r) => [r.latitudeCell / 50, r.longitudeCell / 50]);
         if (points.length)
           map.fitBounds(points, { padding: [45, 45], maxZoom: 10 });
@@ -48,17 +74,11 @@
     );
     controls.classList.add("p-map-controls");
     canvas.append(controls);
+    function matches(r){const b=P.person(r.id);return P985Policy.freshArea(r)&&!P.blocks.has(r.id)&&(chapterFilter==='all'||b?.chapter===chapterFilter)&&(statusFilter==='all'||b?.membershipStanding===statusFilter)&&[r.label,P.name(b),b?.firstName,b?.lastName].join(' ').toLowerCase().includes(filter.toLowerCase());}
     function draw() {
       list.replaceChildren();
       layer?.clearLayers();
-      const fresh = rows.filter(
-        (r) =>
-          P985Policy.freshArea(r) &&
-          !P.blocks.has(r.id) &&
-          (r.label + " " + P.name(P.person(r.id)))
-            .toLowerCase()
-            .includes(filter.toLowerCase()),
-      );
+      const fresh = rows.filter(matches);
       const groups = new Map();
       for (const r of fresh) {
         const k = r.latitudeCell + "," + r.longitudeCell;
@@ -172,7 +192,7 @@
     });
     document.addEventListener("p985:people", draw);
     document.addEventListener("p985:blocks", refreshLocations);
-    setInterval(draw, 60000);
+    setInterval(()=>{if(window.napCurrentTab==='globe'&&!document.hidden)refreshLocations();else {rows=[];draw();}},15000);
     if (window.napCurrentTab === "globe") ensure();
   });
 })();
