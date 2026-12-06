@@ -165,6 +165,7 @@
             [a.email, a.phone, a.birthday ? 'Date of birth: '+a.birthday : '', a.status].filter(Boolean).join(" · "),
           ),
         );
+        if(a.eventRSVP)c.append(P.el("p","p-muted","Pending event RSVP: "+a.eventRSVP.title+" · "+a.eventRSVP.status+(a.eventRSVP.guests?.length?" · +"+a.eventRSVP.guests.length+" guests":"")+". Approval will confirm the response or waitlist the party if full."));
         const note = P.field(
           "Review note / information needed",
           "textarea",
