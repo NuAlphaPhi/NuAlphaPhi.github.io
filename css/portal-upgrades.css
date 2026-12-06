@@ -546,3 +546,16 @@
 .p-event-actions>.p-event-management{order:3;margin-left:auto}
 .p-event-icon-action:focus-visible,.p-event-management>summary:focus-visible{outline:2px solid var(--maroon);outline-offset:3px}
 @media(max-width:600px){.p-event-quick-actions{width:100%;padding:0 0 12px;border-right:0;border-bottom:1px solid var(--grey-200)}.p-event-detail .p-event-actions{gap:10px}.p-event-actions>.p-event-management{margin-left:0}}
+
+/* Member preview: quiet status strip and a clear, themed admin entry. */
+.p-member-preview-entry{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:10px 16px;border:1px solid var(--grey-200);border-radius:12px;background:var(--white);color:var(--black);font-family:inherit;font-size:13px;font-weight:600;line-height:1.4;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+.p-member-preview-entry::before,.p-member-preview-copy::before{content:"";width:20px;height:20px;flex:none;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.7' d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z'/%3E%3Ccircle cx='12' cy='12' r='3' fill='none' stroke='black' stroke-width='1.7'/%3E%3C/svg%3E") center/contain no-repeat}
+.p-member-preview-entry:hover{border-color:#b77189;background:color-mix(in srgb,#b77189 12%,var(--white))}
+.p-member-preview-bar{position:sticky;top:0;z-index:1000;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:12px 28px;background:var(--white);color:var(--black);border-bottom:1px solid var(--grey-200);box-shadow:0 2px 12px #00000010;font-family:inherit}
+.p-member-preview-copy{display:grid;grid-template-columns:24px auto;column-gap:12px;align-items:center;font-size:12px;color:var(--grey-400);line-height:1.5}
+.p-member-preview-copy::before{grid-row:1/3;color:#b77189}
+.p-member-preview-copy strong{font-size:13px;color:var(--black);font-weight:600}
+.p-member-preview-exit{min-height:40px;padding:8px 15px;border:1px solid var(--grey-200);border-radius:10px;background:transparent;color:var(--black);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.p-member-preview-exit:hover{background:color-mix(in srgb,#b77189 12%,var(--white));border-color:#b77189}
+.p-member-preview-entry:focus-visible,.p-member-preview-exit:focus-visible{outline:2px solid #b77189;outline-offset:3px}
+@media(max-width:600px){.p-member-preview-bar{padding:10px 14px;gap:12px}.p-member-preview-copy span{display:none}.p-member-preview-copy::before{grid-row:auto}.p-admin-page > .p-header{flex-wrap:wrap}.p-member-preview-entry{font-size:12px}}

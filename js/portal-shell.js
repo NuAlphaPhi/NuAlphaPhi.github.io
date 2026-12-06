@@ -156,7 +156,7 @@
       if (tab === "settings" && window.napOpenSettings) {
         if (!document.querySelector('.portal-shell__main > .portal-tab-panel:not([hidden])')) showTab("home", "home", {replace:true});
         window.napOpenSettings();
-      } else showTab(tab, ["forms", "form-builder", "form-responses"].includes(tab) ? "admin" : navTab, opts);
+      } else showTab(tab, ["forms", "form-builder", "form-responses"].includes(tab) ? "forms" : navTab, opts);
 
       if(ticket === navigationId) loader.hidden = true;
     } catch(error) {

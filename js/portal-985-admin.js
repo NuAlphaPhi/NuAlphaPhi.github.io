@@ -96,8 +96,7 @@
     }
     const header=root.firstElementChild,headingText=P.el('div');headingText.append(...Array.from(header.childNodes));header.append(headingText);
     const layout=P.el('div','p-admin-layout');layout.append(tabs);root.append(layout);
-    if(P.me.isAdmin)header.append(P.button('Forms',()=>window.napSetTab('forms','admin')));
-    if(P.me.isAdmin)header.append(P.button('Preview as member',()=>{sessionStorage.setItem('nap-member-preview:'+P.uid,'1');window.location.assign('/portal-home');}));
+    if(P.me.isAdmin)header.append(P.button('Preview as member',()=>{sessionStorage.setItem('nap-member-preview:'+P.uid,'1');window.location.assign('/portal-home');},'p-member-preview-entry'));
     if(P.me.isAdmin)header.append(P.button('Permission preview',()=>choose('Choose a brother to inspect',async uid=>{
       const snap=await db.doc('socialAccess/'+uid).get(),grant=snap.data()||{},box=P.el('div'),person=P.person(uid);
       box.append(P.el('h3','',P.name(person)),P.el('p','p-muted','Current circle access is based on the server membership record. Administrator access does not automatically include every private circle.'));

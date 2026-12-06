@@ -11,16 +11,19 @@
       if (!bar) {
         bar = document.createElement("div");
         bar.id = "napMemberPreviewBar";
-        bar.style.cssText = "position:sticky;top:0;z-index:1000;display:flex;align-items:center;justify-content:center;gap:16px;flex-wrap:wrap;padding:10px 16px;background:#800020;color:#fff;font:500 13px system-ui";
+        bar.className = "p-member-preview-bar";
         document.body.prepend(bar);
       }
       bar.replaceChildren();
       var label = document.createElement("span");
-      label.textContent = "Member preview · Your account permissions are unchanged";
+      label.className = "p-member-preview-copy";
+      var title = document.createElement("strong"); title.textContent = "Member preview";
+      var description = document.createElement("span"); description.textContent = "You’re seeing the portal as a brother.";
+      label.append(title, description);
       var button = document.createElement("button");
       button.type = "button";
       button.textContent = "Back to admin";
-      button.style.cssText = "border:1px solid #ffffff55;border-radius:999px;background:#ffffff18;color:white;padding:7px 13px;font:600 13px system-ui;cursor:pointer";
+      button.className = "p-member-preview-exit";
       button.onclick = function () {
         sessionStorage.setItem("nap-member-preview:" + uid, "0");
         window.location.assign("/portal-home");
@@ -397,6 +400,8 @@
 
       var adminNavBtn = document.getElementById("adminNavBtn");
       if (adminNavBtn) adminNavBtn.hidden = profile.isAdmin !== true;
+      var formsNavBtn = document.getElementById("formsNavBtn");
+      if (formsNavBtn) formsNavBtn.hidden = profile.isAdmin !== true;
       var blogNavBtn = document.getElementById("blogNavBtn");
       if (blogNavBtn) blogNavBtn.hidden = profile.isAdmin !== true;
 
@@ -415,6 +420,7 @@
         window.NAP_AUTH_READY_DETAIL = { uid: user.uid, profile: updated };
         if (adminNavBtn) adminNavBtn.hidden = updated.isAdmin !== true;
         if (blogNavBtn) blogNavBtn.hidden = updated.isAdmin !== true;
+        if (formsNavBtn) formsNavBtn.hidden = updated.isAdmin !== true;
       }, function () {
         // Fail closed when the account subscription loses authorization.
         window.NAP_AUTH_READY_DETAIL = null;
