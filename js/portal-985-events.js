@@ -1,6 +1,9 @@
 (function () {
   "use strict";
   const P = P985;
+  const hostIDs = e => [...new Set([e.hostUid, ...(e.collaboratorIds || [])].filter(Boolean))];
+  const hostName = (e, uid) => P.name(P.person(uid) || {pledgeName: uid === e.hostUid ? e.hostName : 'Brother'});
+  const hostedBy = e => 'Hosted by ' + new Intl.ListFormat('en', {style:'long',type:'conjunction'}).format(hostIDs(e).map(uid=>hostName(e,uid)));
   let all = new Map(),
     queries = [],
     filter = "upcoming";
@@ -68,6 +71,7 @@
         P.el("h2", "", e.title),
         P.el("p", "p-muted", P.when(e.start)),
         P.el("p", "", e.locationTBD ? "Location to be announced" : e.location),
+        P.el("p", "p-muted", hostedBy(e)),
 
       );
       const footer=P.el('div','p-event-card__footer');
@@ -358,7 +362,8 @@
       const e = { id, ...snap.data() },
         organizer = e.hostUid === P.uid || e.collaboratorIds?.includes(P.uid);
       const hero=P.el('div','p-event-hero'),intro=P.el('div','p-event-intro');
-      intro.append(P.el('span','p-event-eyebrow','BROTHERHOOD EVENT'),P.el('h1','',e.title),P.author(e.hostUid,e.hostName));
+      intro.append(P.el('span','p-event-eyebrow','BROTHERHOOD EVENT'),P.el('h1','',e.title),P.el('p','p-muted',hostedBy(e)));
+      const hosts=P.row();hostIDs(e).forEach(uid=>hosts.append(P.author(uid,hostName(e,uid))));intro.append(hosts);
       const facts=P.el('div','p-event-facts');
       facts.append(P.el('p','',P.when(e.start)+(e.end?' — '+P.when(e.end):'')),P.el('p','',e.locationTBD?'Location to be announced':e.location));
       intro.append(facts);hero.append(P.image(e.coverPath,'p-event-cover',e.title),intro);box.append(hero);
