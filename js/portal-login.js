@@ -134,12 +134,28 @@
   var signupError = document.getElementById("signup-error");
 
   if (signupForm) {
+    const chapterInput=document.getElementById('portal-signup-chapter'),classInput=document.getElementById('portal-signup-pledgeClass'),classStatus=document.getElementById('signup-classes-status'),classRetry=document.getElementById('signup-classes-retry');
+    let classRequest=0,availableClasses=[];
+    const option=(value,label)=>{const o=document.createElement('option');o.value=value;o.textContent=label;return o;};
+    async function loadClasses(){
+      const request=++classRequest,chapter=chapterInput.value;availableClasses=[];classInput.disabled=true;classInput.replaceChildren(option('',chapter?'Loading classes…':'Choose your chapter first'));classInput.value='';classStatus.textContent='';classRetry.hidden=true;
+      if(!chapter)return;
+      try{const result=await callable('membershipClasses',{chapter},false);if(request!==classRequest)return;
+        availableClasses=result.classes||[];classInput.replaceChildren(option('','Select your class'),...availableClasses.map(name=>option(name,name)));classInput.value='';classInput.disabled=!availableClasses.length;
+        if(!availableClasses.length)classStatus.textContent='No classes are recorded for this chapter yet. Contact an administrator.';
+      }catch(error){if(request!==classRequest)return;classStatus.textContent='Could not load classes. Please retry.';classRetry.hidden=false;classInput.replaceChildren(option('','Classes unavailable'));}
+    }
+    chapterInput.addEventListener('change',loadClasses);classRetry.addEventListener('click',loadClasses);loadClasses();
+    const numberInput=document.getElementById('portal-signup-pledgeNumber');
+    numberInput.addEventListener('input',()=>numberInput.setCustomValidity(numberInput.value&&!/^[0-9]{1,2}$/.test(numberInput.value)?'Enter one or two digits from 00–99.':''));
+    signupForm.addEventListener('reset',()=>{setTimeout(loadClasses,0);numberInput.setCustomValidity('');});
     const birthInput=document.getElementById('portal-signup-birthday');
     const birthParts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
     birthInput.max=`${birthParts.year}-${birthParts.month}-${birthParts.day}`;
     signupForm.addEventListener("submit", function (e) {
       e.preventDefault();
       hideError(signupError);
+      if (!signupForm.reportValidity()) return;
 
       var firstName = document.getElementById("portal-signup-firstname").value.trim();
       var lastName = document.getElementById("portal-signup-lastname").value.trim();
@@ -158,21 +174,22 @@
 
       Promise.resolve().then(async function () {
           const fields={firstName,lastName,middleName:'',notifications:true};
-          for(const key of ['phone','pledgeName','pledgeClass','pledgeNumber','chapter','birthday'])fields[key]=document.getElementById('portal-signup-'+key).value.trim();
+          for(const key of ['phone','pledgeName','pledgeClass','pledgeNumber','chapter','birthday'])fields[key]=key==='pledgeNumber'?numberInput.value:document.getElementById('portal-signup-'+key).value.trim();
+          if(!availableClasses.includes(fields.pledgeClass)||classInput.disabled)throw Error('Choose a class from your chapter’s master roster.');
           const birthdayDate=/^\d{4}-\d{2}-\d{2}$/.test(fields.birthday)?new Date(fields.birthday+'T00:00:00Z'):null;
           if(!birthdayDate||!Number.isFinite(birthdayDate.getTime())||birthdayDate.toISOString().slice(0,10)!==fields.birthday||fields.birthday<birthInput.min||fields.birthday>birthInput.max)throw Error('Enter a valid date of birth that is not in the future.');
           const selector=document.getElementById('portal-signup-country');
           const code=selector.value==='custom'?document.getElementById('portal-signup-custom-code').value.trim():selector.value;
           fields.phone=window.napPhone.canonical(fields.phone,code);
           if(!fields.phone)throw Error('Enter a valid country code and phone number. US and Canadian numbers need 10 digits.');
-          if(!/^[0-9]{1,2}$/.test(fields.pledgeNumber))throw Error('Pledge number must be 0–99. Leading zeros are allowed.');
+          if(!/^[0-9]{1,2}$/.test(fields.pledgeNumber))throw Error('Enter one or two digits from 00–99, such as 00, 01, 1, or 2.');
 
           await callable('membershipReadiness',{},false);
           let credential;
           try { credential=await auth.createUserWithEmailAndPassword(email,password); }
           catch(error){if(error.code!=='auth/email-already-in-use')throw error;credential=await auth.signInWithEmailAndPassword(email,password);}
           await callable('submitMembership',fields,true);
-          signupForm.reset();document.getElementById('portal-signup-custom-code').hidden=true;document.getElementById('portal-signup-custom-code').required=false;showError(signupError,'Your application is in review. You will receive an email when administrators make a decision.');
+          signupForm.reset();document.getElementById('portal-signup-custom-code').hidden=true;document.getElementById('portal-signup-custom-code').required=false;showError(signupError,'Your application is being reviewed. Please try signing in again in 24 hours. An administrator may contact you by text or email if more information is needed. In most cases, you’ll also receive a text or email once you’re approved.');
         })
         .catch(function (err) {
           showError(signupError, authErrorMessage(err));
