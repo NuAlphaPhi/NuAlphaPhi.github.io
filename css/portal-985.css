@@ -1083,7 +1083,7 @@ html:not(:is([data-theme="dark"],[data-theme="darker"],[data-theme="maroon"])) .
 .p-map-sidebar > .p-field {
   margin: 0;
 }
-.p-map-sidebar > .p-field > span {
+.p-map-sidebar > .p-field > span:not(.nap-select) {
   display: none;
 }
 .p-map-sidebar input {
