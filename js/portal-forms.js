@@ -46,6 +46,7 @@
   }
 
   window.napOnAuthReady(function (detail) {
+    if (detail.profile?.isAdmin !== true) return;
     currentUid = detail.uid;
     if (!started) {
       started = true;
@@ -664,10 +665,10 @@
     }
 
     var available = (window.NAP_ALL_BROTHERS || []).filter(function (b) {
-      return b.uid !== form.createdByUid && collaboratorUids.indexOf(b.uid) === -1;
+      return b.isAdmin === true && b.uid !== form.createdByUid && collaboratorUids.indexOf(b.uid) === -1;
     });
     if (!available.length) {
-      shareCollabSelect.innerHTML = '<option value="">No more brothers to add</option>';
+      shareCollabSelect.innerHTML = '<option value="">No more admins to add</option>';
       shareCollabSelect.disabled = true;
       shareAddCollabBtn.disabled = true;
     } else {
@@ -678,7 +679,7 @@
          be first in the list, so clicking "Add" without deliberately
          choosing someone would silently share with the wrong person. */
       shareCollabSelect.innerHTML =
-        '<option value="">Choose a brother…</option>' +
+        '<option value="">Choose an admin…</option>' +
         available
           .map(function (b) {
             return '<option value="' + escapeHtml(b.uid) + '">' + escapeHtml(window.napDisplayName(b, "Brother")) + "</option>";

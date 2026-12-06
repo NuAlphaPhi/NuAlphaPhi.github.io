@@ -40,7 +40,7 @@
       html += '<p class="public-form-card__desc">' + escapeHtml(form.description) + "</p>";
     }
     html += '<div class="public-form-gate">';
-    html += '<p class="public-form-gate__notice">This form is limited to brothers. Sign in with your portal account to continue.</p>';
+    html += '<p class="public-form-gate__notice">Forms are available to administrators only. Sign in with an admin account to continue.</p>';
     html += '<form id="publicFormSignIn" novalidate>';
     html += '<div class="form-group"><label class="form-label" for="pf-signin-email">Email</label><input class="form-input" id="pf-signin-email" name="email" type="email" autocomplete="email" required></div>';
     html += '<div class="form-group"><label class="form-label" for="pf-signin-password">Password</label><input class="form-input" id="pf-signin-password" name="password" type="password" autocomplete="current-password" required></div>';
@@ -233,7 +233,7 @@
     }).catch(function (error) {
       if (error.code === "permission-denied") {
         if (!user) renderSignInGate(formId, {title:"Brotherhood form"});
-        else renderState("Access unavailable", "An approved, active brother account is required, or this form is private.");
+        else renderState("Access unavailable", "Forms are available to administrators only.");
       } else renderState("Something went wrong", "Please try again in a moment.");
     });
   });

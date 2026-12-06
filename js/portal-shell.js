@@ -151,12 +151,12 @@
         await auth.signOut(); location.assign("/portal/login"); return;
       }
       if(auth.currentUser?.uid !== user.uid) return;
-      if ((tab === "blog") && profile.isAdmin !== true) tab = navTab = "home";
+      if (["blog", "forms", "form-builder", "form-responses"].includes(tab) && profile.isAdmin !== true) tab = navTab = "home";
 
       if (tab === "settings" && window.napOpenSettings) {
         if (!document.querySelector('.portal-shell__main > .portal-tab-panel:not([hidden])')) showTab("home", "home", {replace:true});
         window.napOpenSettings();
-      } else showTab(tab, navTab, opts);
+      } else showTab(tab, ["forms", "form-builder", "form-responses"].includes(tab) ? "admin" : navTab, opts);
 
       if(ticket === navigationId) loader.hidden = true;
     } catch(error) {
