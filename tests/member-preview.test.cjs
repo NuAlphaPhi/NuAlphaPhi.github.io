@@ -8,7 +8,8 @@ test('member preview is session-local, reversible, and never changes the account
  vm.runInNewContext(source.slice(source.indexOf('  window.napPreviewProfile ='),source.indexOf('  var portalApp =')), {window,document,sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});
  const admin={isAdmin:true,chapter:'Kappa'};
  assert.equal(window.napPreviewProfile(admin,'owner').isAdmin,true);
- document.querySelector('button').click();
+ assert.equal(document.querySelector('#napMemberPreviewBar'),null);
+ storage.set('nap-member-preview:owner','1');
  const preview=window.napPreviewProfile(admin,'owner');
  assert.equal(preview.isAdmin,false);assert.equal(admin.isAdmin,true);assert.equal(preview.chapter,'Kappa');
  assert.equal(window.napPreviewProfile(admin,'other-admin').isAdmin,true);
@@ -16,7 +17,7 @@ test('member preview is session-local, reversible, and never changes the account
  assert.equal(window.napPreviewProfile(admin,'owner').isAdmin,true);
  storage.set('nap-member-preview:member','1');
  assert.equal(window.napPreviewProfile({isAdmin:false},'member').isAdmin,false);
- assert.equal(document.querySelector('#napMemberPreviewBar'),null);assert.equal(routes.length,2);
+ assert.equal(document.querySelector('#napMemberPreviewBar'),null);assert.equal(routes.length,1);
 });
 test('tree pan events batch into one frame using the latest position',()=>{
  const source=fs.readFileSync('js/portal-familytree.js','utf8');

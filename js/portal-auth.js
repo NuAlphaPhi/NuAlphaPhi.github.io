@@ -7,7 +7,7 @@
     var enabled = profile?.isAdmin === true && sessionStorage.getItem("nap-member-preview:" + uid) === "1";
     window.NAP_MEMBER_PREVIEW = enabled;
     var bar = document.getElementById("napMemberPreviewBar");
-    if (profile?.isAdmin === true) {
+    if (enabled) {
       if (!bar) {
         bar = document.createElement("div");
         bar.id = "napMemberPreviewBar";
@@ -16,13 +16,13 @@
       }
       bar.replaceChildren();
       var label = document.createElement("span");
-      label.textContent = enabled ? "Member preview · Your account permissions are unchanged" : "Administrator view";
+      label.textContent = "Member preview · Your account permissions are unchanged";
       var button = document.createElement("button");
       button.type = "button";
-      button.textContent = enabled ? "Exit preview" : "Preview as member";
+      button.textContent = "Back to admin";
       button.style.cssText = "border:1px solid #ffffff55;border-radius:999px;background:#ffffff18;color:white;padding:7px 13px;font:600 13px system-ui;cursor:pointer";
       button.onclick = function () {
-        sessionStorage.setItem("nap-member-preview:" + uid, enabled ? "0" : "1");
+        sessionStorage.setItem("nap-member-preview:" + uid, "0");
         window.location.assign("/portal-home");
       };
       bar.append(label, button);
