@@ -190,7 +190,7 @@
       row.append(identity);
       return row;
     };
-    members.sort((a,b) => P.name(a).localeCompare(P.name(b))).forEach(b => memberList.append(card(b.pledgeName, [b.firstName,b.lastName].filter(Boolean).join(" "), b, (b.pledgeClass ? b.pledgeClass + " Class · " : "") + (b.membershipStanding === "active" ? "Active" : "Alumni"))));
+    members.sort((a,b) => P.name(a).localeCompare(P.name(b))).forEach(b => memberList.append(card(b.pledgeName, [b.firstName,b.lastName].filter(Boolean).join(" "), b, (b.pledgeClass ? b.pledgeClass + " Class · " : "") + (b.membershipStanding === "active" ? "Active" : b.membershipStanding === "alumni" ? "Alumni" : "Untagged"))));
     if (!members.length) memberList.append(P.empty("No brothers from this chapter have joined the portal yet."));
     founderList.append(P.empty("Loading the founding class…"));
     ["Brothers", "Founding class"].forEach((label,index) => {
@@ -255,7 +255,7 @@
     const diff = chapterClasses.length && b.pledgeClass ? rank(chapterClasses[0].pledgeClass) - rank(b.pledgeClass) : -1;
     if (diff === 0) a.push("NEO");
     else if (diff === 1) a.push("GEO");
-    a.push(b.membershipStanding === "active" ? "Active" : "Alumni");
+    if (["active","alumni"].includes(b.membershipStanding)) a.push(b.membershipStanding === "active" ? "Active" : b.membershipStanding === "alumni" ? "Alumni" : "Untagged");
     const priority = (t) => t === "App Developer" ? 0 : t === "Founding Father" ? 1 : t === "Founder" ? 2 : /National/.test(t) ? (/Intern/.test(t) ? 4 : 3) : t === "NEO" ? 7 : t === "GEO" ? 8 : /^(Active|Alumni)$/.test(t) ? 9 : 5;
     return [...new Set(a)].sort((a, b) => priority(a) - priority(b));
   }

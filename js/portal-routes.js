@@ -6,7 +6,7 @@
     const canonical = location.pathname.replace(/^\/portal-home(?:\.html)?/, "/portal");
     history.replaceState(null, "", canonical + location.search + location.hash);
   }
-  const sections = ["Applications", "Class leadership requests", "Accounts", "Content reports", "Events", "Announcements", "Leadership", "Pledging", "Actives & alumni", "Alumni advisors", "Admins", "Activity", "Statistics", "Roster discrepancies", "Newly Crossed", "Discord Links"];
+  const sections = ["Applications", "Class leadership requests", "Accounts", "Roster links", "Content reports", "Events", "Announcements", "Leadership", "Pledging", "Actives & alumni", "Alumni advisors", "Admins", "Activity", "Statistics", "Roster discrepancies", "Newly Crossed", "Discord Links"];
   const slug = value => value.toLowerCase().replace(/[^a-z0-9]/g, "");
   const handlers = {};
   let enabled = false, handled = null, running = false;

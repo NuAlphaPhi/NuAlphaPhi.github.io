@@ -12,7 +12,7 @@
     owner = "",
     section = "Applications",
     offs = [];
-  let selectedChapter = "Alpha", rosterSearch = "";
+  let selectedChapter = "All chapters", rosterSearch = "", standingFilter="all";
   const seats = [
     ["national-president", "National President"],
     ["national-vicePresident", "National Vice President"],
@@ -60,8 +60,8 @@
     const president = Object.keys(slots).some(
       (k) => k.startsWith("president-") && slots[k] === P.uid,
     );
-    document.getElementById("adminNavBtn").hidden = !P.me.isAdmin && !president;
-    if (!P.me.isAdmin && !president) {
+    document.getElementById("adminNavBtn").hidden = !P.me.isAdmin;
+    if (!P.me.isAdmin) {
       root.append(P.empty("Administrator access is required."));
       return;
     }
@@ -71,6 +71,7 @@
             "Applications",
             "Class leadership requests",
             "Accounts",
+            "Roster links",
             "Content reports",
             "Events",
             "Announcements",
@@ -90,7 +91,7 @@
     window.NAP_ROUTES.adminSection = window.NAP_ROUTES.slug(section);
     const pendingCounts={'Applications':apps.filter(a=>['pending','hold'].includes(a.status)).length,'Content reports':reports.filter(r=>r.status==='open').length,'Events':(P.events||[]).filter(e=>e.status==='pending').length,'Announcements':announcementRequests.filter(r=>r.status==='pending').length};
     tabs.setAttribute('aria-label','Administration sections');
-    for(const [label,sections] of [['Review',['Class leadership requests','Applications','Content reports','Events','Announcements']],['People',['Discord Links','Accounts','Leadership','Pledging','Actives & alumni','Alumni advisors','Admins']],['Records',['Newly Crossed','Statistics','Roster discrepancies','Activity']]]){
+    for(const [label,sections] of [['Review',['Class leadership requests','Applications','Content reports','Events','Announcements']],['People',['Discord Links','Accounts','Roster links','Leadership','Pledging','Actives & alumni','Alumni advisors','Admins']],['Records',['Newly Crossed','Statistics','Roster discrepancies','Activity']]]){
       const available=sections.filter(t=>options.includes(t));if(!available.length)continue;
       const group=P.el('div','p-admin-nav-group');group.append(P.el('h2','',label));
       available.forEach(t=>{const button=P.button('',()=>{section=t;render();window.napSetTab("admin", "admin", window.NAP_ROUTES.options("admin",window.NAP_ROUTES.slug(t)));},'p-admin-nav-item');button.append(P.el('span','',t));if(pendingCounts[t])button.append(P.el('span','p-admin-nav-count',pendingCounts[t]));if(section===t)button.setAttribute('aria-current','page');group.append(button);});tabs.append(group);
@@ -111,6 +112,7 @@
     if(pendingCounts[section])title.append(P.el('span','p-admin-nav-count',pendingCounts[section]+' to review'));
     content.append(title);
     if(section==='Discord Links'&&P.uid==='vfC9YS7AqvY3Hyr0pfGYg38GVzs1')P.renderDiscordLinks(content);
+    if (section === "Roster links") P.renderRosterAccounts(content);
     if (section === "Newly Crossed") P.renderNewlyCrossed(content);
     if (section === "Statistics") P.renderAdminStatistics(content,accounts,sessions,presenceError);
     if (section === "Roster discrepancies") {
@@ -313,44 +315,12 @@
       }
     }
     if (section === "Actives & alumni") {
-      const chapters = P.chapters.filter(c => P.me.isAdmin || slots["president-" + c] === P.uid);
-      if (!chapters.includes(selectedChapter)) selectedChapter = chapters[0];
-      content.append(P.el("h2", "", "Chapter active roster"), P.el("p", "p-muted", "Select the active brothers in each chapter. Everyone not selected is alumni. Changes save immediately."));
-      const chapterTabs = P.el("div", "p-admin-chapters");
-      chapters.forEach(c => {
-        const button = P.button(c, () => {selectedChapter = c; rosterSearch = ""; render();}, "p-btn" + (selectedChapter === c ? " selected" : ""));
-        button.setAttribute("aria-pressed", String(selectedChapter === c)); chapterTabs.append(button);
-      });
-      const search = P.field("Search this chapter", "search", rosterSearch), list = P.el("div", "p-admin-roster"), summary = P.el("p", "p-admin-roster-count");
-      content.append(chapterTabs, search.wrap, summary, list);
-      function draw() {
-        const members = P.brothers.filter(b => b.chapter === selectedChapter).sort((a,b) => P.name(a).localeCompare(P.name(b)));
-        const activeCount = members.filter(b => b.membershipStanding === "active").length;
-        summary.textContent = selectedChapter + " Chapter · " + activeCount + " active · " + (members.length - activeCount) + " alumni";
-        list.replaceChildren();
-        members.filter(b => (P.name(b) + " " + b.firstName + " " + b.lastName + " " + b.pledgeClass).toLowerCase().includes(rosterSearch.toLowerCase())).forEach(b => {
-          const row = P.el("div", "p-admin-roster-row"), info = P.el("div");
-          info.append(P.author(b.uid), P.el("small", "p-muted", [b.firstName,b.lastName].filter(Boolean).join(" ") + (b.pledgeClass ? " · " + b.pledgeClass + " Class" : "")));
-          const label = P.el("label", "p-admin-standing"), check = P.el("input");
-          check.type = "checkbox"; check.checked = b.membershipStanding === "active";
-          check.setAttribute("aria-label", "Active status for " + P.name(b));
-          const status = P.el("span", "", check.checked ? "Active" : "Alumni");
-          check.onchange = () => {
-            const next = check.checked; check.disabled = true; status.textContent = "Saving…";
-            P.run(row, async () => {
-              try {
-                await P.call("manageLeadership", {action:"standing", uid:b.uid, active:next});
-                b.membershipStanding = next ? "active" : "alumni"; draw();
-              } catch (error) {
-                check.checked = !next; status.textContent = check.checked ? "Active" : "Alumni"; throw error;
-              } finally {check.disabled = false;}
-            });
-          };
-          label.append(check,status); row.append(info,label); list.append(row);
-        });
-        if (!list.childElementCount) list.append(P.empty(members.length ? "No brothers match your search." : "No accounts in this chapter yet."));
-      }
-      search.input.oninput = () => {rosterSearch = search.input.value; draw();}; draw();
+      const chapter=P.select('Chapter',['All chapters',...P.chapters],selectedChapter),filter=P.select('Show',[['all','All statuses'],['','Untagged'],['active','Active'],['alumni','Alumni']],standingFilter),search=P.field('Search brothers','search',rosterSearch),summary=P.el('p','p-muted'),list=P.el('div','p-admin-roster');
+      content.append(P.el('p','p-muted','Only admins assign membership status. Untagged brothers have no Active or Alumni badge. Changes sync with the app and channel access.'),P.row(chapter.wrap,filter.wrap),search.wrap,summary,list);
+      if(P.uid===owner)content.append(P.button('Reset all statuses to untagged',()=>P.run(content,async()=>{if(await P.confirm('Reset every account to untagged? This reset runs once and preserves leadership roles and account access.')){const result=await P.call('resetMembershipStanding',{});P.toast(result.alreadyCompleted?'The reset has already been completed.':result.reset+' accounts reset to untagged.');}}),'p-btn'));
+      function draw(){const members=P.brothers.filter(b=>selectedChapter==='All chapters'||b.chapter===selectedChapter);summary.textContent=members.filter(b=>b.membershipStanding==='active').length+' active · '+members.filter(b=>b.membershipStanding==='alumni').length+' alumni · '+members.filter(b=>!['active','alumni'].includes(b.membershipStanding)).length+' untagged';list.replaceChildren();
+      members.filter(b=>(standingFilter==='all'||(b.membershipStanding||'')===standingFilter)&&[P.name(b),b.firstName,b.lastName,b.chapter].join(' ').toLowerCase().includes(rosterSearch.toLowerCase())).sort((a,b)=>P.name(a).localeCompare(P.name(b))).forEach(b=>{const row=P.el('div','p-admin-roster-row'),info=P.el('div'),choice=P.select('Status',[['','Untagged'],['active','Active'],['alumni','Alumni']],b.membershipStanding||'');info.append(P.author(b.uid),P.el('small','p-muted',[b.firstName,b.lastName,b.chapter].filter(Boolean).join(' · ')));choice.input.onchange=()=>{const previous=b.membershipStanding||'',next=choice.input.value;choice.input.disabled=true;P.run(row,async()=>{try{await P.call('manageLeadership',{action:'standing',uid:b.uid,standing:next});b.membershipStanding=next;draw();}catch(e){choice.input.value=previous;throw e;}finally{choice.input.disabled=false;}});};row.append(info,choice.wrap);list.append(row);});if(!list.childElementCount)list.append(P.empty('No matching brothers.'));}
+      chapter.input.onchange=()=>{selectedChapter=chapter.input.value;draw();};filter.input.onchange=()=>{standingFilter=filter.input.value;draw();};search.input.oninput=()=>{rosterSearch=search.input.value;draw();};draw();
     }
     if (section === "Admins") {
       content.append(

@@ -19,7 +19,7 @@
     if(a.before||a.after){const details=P.el('details'),summary=P.el('summary','','View changes');details.append(summary);diff(details,a.before,a.after);card.append(details);}
     if(a.before&&a.after&&['standing','admin','assign'].includes(a.action))card.append(P.button('Review revert',()=>P.run(card,async()=>{
      const preview=await P.call('previewActivityRevert',{id:a.id}),body=P.el('div');body.append(P.el('p','',preview.canRevert?'Review the change below. Confirming restores the earlier value and adds a new activity entry.':'This record has changed since this action. Revert is blocked to protect newer changes.'));diff(body,preview.current,preview.proposed,'Current','After revert');
-     if(preview.canRevert)body.append(P.button('Confirm revert',()=>P.run(body,async()=>{const data={action:a.action,uid:a.action==='assign'?a.before.uid:a.uid,slot:a.slot,expectedUid:a.after.uid||'',active:a.before.standing==='active',enabled:a.before.enabled===true,revertAuditID:a.id};await P.call('manageLeadership',data);body.replaceChildren(P.el('p','','Change reverted.'));}),'p-btn primary'));
+     if(preview.canRevert)body.append(P.button('Confirm revert',()=>P.run(body,async()=>{const data={action:a.action,uid:a.action==='assign'?a.before.uid:a.uid,slot:a.slot,expectedUid:a.after.uid||'',standing:a.before.standing||'',enabled:a.before.enabled===true,revertAuditID:a.id};await P.call('manageLeadership',data);body.replaceChildren(P.el('p','','Change reverted.'));}),'p-btn primary'));
      P.dialog('Confirm Revert',body);
     })));
     else card.append(P.el('small','p-muted','Automatic revert unavailable for this action.'));

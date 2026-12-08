@@ -12,7 +12,7 @@
     ];
     if (g.chapter) {
       a.unshift(["chapter-" + g.chapter, g.chapter + " · All brothers"]);
-      a.unshift([
+      if (["active","alumni"].includes(g.status)) a.unshift([
         g.status === "active"
           ? "chapter-actives-" + g.chapter
           : "chapter-alumni-" + g.chapter,
@@ -24,7 +24,7 @@
         "pbs-" + g.term + "-" + g.year,
         "PBs · " + g.term + " " + g.year,
       ]);
-    a.push(
+    if (["active","alumni"].includes(g.status)) a.push(
       g.status === "active"
         ? ["actives", "All actives"]
         : ["alumni", "All alumni"],
