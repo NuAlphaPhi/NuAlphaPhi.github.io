@@ -167,6 +167,10 @@
       if (history) {
         const field=P.field("Search by name, chapter or class","search",approvalSearch), list=P.el("div");
         content.append(field.wrap,list);
+        const reviewers = new Map(accounts.map(user => {
+          const fullName = [user.firstName,user.middleName,user.lastName].filter(Boolean).join(" ");
+          return [user.id, [user.pledgeName,fullName].filter(Boolean).join(" · ")];
+        }));
         function drawApprovals(){
           list.replaceChildren();
           const query=approvalSearch.trim().toLowerCase();
@@ -175,8 +179,10 @@
             const details=[a.pledgeName,a.chapter,a.pledgeClass].filter(Boolean).join(" · ");
             if(!(name+" "+details).toLowerCase().includes(query))continue;
             const card=P.el("article","p-card"), date=a.reviewedAt?.toDate?.();
+            const reviewer = reviewers.get(a.reviewedBy);
+            const approval = reviewer ? "✓ Approved by "+reviewer : "✓ Approved · Reviewer unavailable";
             card.append(P.el("h3","",name||a.pledgeName||"Brother"),P.el("p","p-muted",details),
-              P.el("small","","✓ Approved"+(date?" · "+date.toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"}):"")));
+              P.el("small","",approval+(date?" · "+date.toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"}):"")));
             list.append(card);
           }
           if(!list.childElementCount)list.append(P.empty(query?"No matching applications.":"No approved applications yet."));
