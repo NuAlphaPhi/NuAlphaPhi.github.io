@@ -28,7 +28,16 @@ async function load(){
   if(!valid)throw Error('Ask the host for a valid event link.');
   const response=await fetch(api+'publicEvent?id='+encodeURIComponent(id),{signal:AbortSignal.timeout(20000)});const body=await response.json();if(!response.ok)throw Error(body.error||'Could not load event.');event=body;
   document.title=event.title+' · 985';$('title').textContent=event.title;$('description').textContent=event.description;$('cover').src=api+'publicEvent?id='+encodeURIComponent(id)+'&image=1';$('cover').onerror=()=>{$('cover').removeAttribute('src');$('cover').alt='Event cover unavailable';};renderInvitation();
-  $('open').href='nap985://event/'+id;$('event').hidden=false;await account(firebase.auth().currentUser);
+  // Use the other associated host so Safari can hand off a tapped universal link.
+  // Without a handler, www redirects to the same web invitation.
+  const appLink=$('open');
+  if(new URLSearchParams(location.search).get('webFallback')==='1'){
+   appLink.removeAttribute('href');
+   appLink.textContent='You’re on the web. You can RSVP here.';
+  }else{
+   appLink.href='https://www.nualphaphi.com/event/'+id+'?webFallback=1';
+  }
+  $('event').hidden=false;await account(firebase.auth().currentUser);
  }catch(e){$('loadError').textContent=e.message;$('unavailable').hidden=false;}finally{$('loading').hidden=true;}
 }
 function guest(g={}){g={...g};if(!g.firstName&&g.name){const parts=g.name.split(/\s+/);g.firstName=parts.shift();g.lastName=parts.join(' ');}const row=document.createElement('div');row.className='guest';for(const [key,title,type] of [['firstName','First name','text'],['lastName','Last name','text'],['phone','Phone number','tel'],['relationship','Relationship to you','text']]){const label=document.createElement('label');label.textContent=title;const input=document.createElement('input');input.dataset.field=key;input.type=type;input.required=true;input.maxLength=key==='phone'?40:80;input.value=g[key]||'';label.append(input);row.append(label);}const remove=document.createElement('button');remove.type='button';remove.className='text';remove.textContent='Remove guest';remove.onclick=()=>{row.remove();guestVisibility();};row.append(remove);$('guests').append(row);guestVisibility();}
