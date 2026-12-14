@@ -890,7 +890,7 @@
                 channels().find((r) => r.id === i.roomID) ||
                 conversations.find((r) => r.id === i.roomID);
               if (r) open(r);
-            } else if (i.kind === "applications") P.go("admin");
+            } else if (i.kind === "applications") P.reviewApplications();
             closeNotifications();
           }),
         "p-notification-item" + (i.read ? "" : " is-unread"),

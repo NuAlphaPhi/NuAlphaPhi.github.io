@@ -48,6 +48,14 @@
     section = window.NAP_ROUTES.sections.find(s => window.NAP_ROUTES.slug(s) === id) || "Applications";
     render();
   }));
+  let applicationTab = null, approvalSearch = "";
+  P.reviewApplications = () => {
+    applicationTab = null;
+    approvalSearch = "";
+    section = "Applications";
+    window.napSetTab("admin", "admin", window.NAP_ROUTES.options("admin","applications"));
+    render();
+  };
   function render() {
     const root = P.root("admin");
     root.classList.add("p-admin-page");
@@ -146,6 +154,37 @@
       const pending = apps.filter((a) =>
         ["pending", "hold"].includes(a.status),
       );
+      const approved = apps.filter(a => a.status === "approved")
+        .sort((a,b) => (b.reviewedAt?.toMillis?.() || 0) - (a.reviewedAt?.toMillis?.() || 0));
+      const history = applicationTab ?? (!pending.length && approved.length > 0);
+      const filters = P.row();
+      for (const [value,label,count] of [[false,"Pending",pending.length],[true,"Approved",approved.length]]) {
+        const button = P.button(label+" ("+count+")", () => { applicationTab=value; render(); }, history===value?"p-btn primary":"p-btn");
+        button.setAttribute("aria-pressed",String(history===value));
+        filters.append(button);
+      }
+      content.append(filters);
+      if (history) {
+        const field=P.field("Search by name, chapter or class","search",approvalSearch), list=P.el("div");
+        content.append(field.wrap,list);
+        function drawApprovals(){
+          list.replaceChildren();
+          const query=approvalSearch.trim().toLowerCase();
+          for(const a of approved){
+            const name=[a.firstName,a.middleName,a.lastName].filter(Boolean).join(" ");
+            const details=[a.pledgeName,a.chapter,a.pledgeClass].filter(Boolean).join(" · ");
+            if(!(name+" "+details).toLowerCase().includes(query))continue;
+            const card=P.el("article","p-card"), date=a.reviewedAt?.toDate?.();
+            card.append(P.el("h3","",name||a.pledgeName||"Brother"),P.el("p","p-muted",details),
+              P.el("small","","✓ Approved"+(date?" · "+date.toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"}):"")));
+            list.append(card);
+          }
+          if(!list.childElementCount)list.append(P.empty(query?"No matching applications.":"No approved applications yet."));
+        }
+        field.input.oninput=()=>{approvalSearch=field.input.value;drawApprovals();};
+        drawApprovals();
+        return;
+      }
       if(pending.length)content.append(P.el("p","p-muted","Review membership requests and welcome new brothers."));
       pending.forEach((a) => {
         const c = P.el("div", "p-card");
