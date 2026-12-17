@@ -100,9 +100,11 @@ $('refreshCommunity').onclick=refreshCommunity;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&member&&!$('commentBody').value.trim())refreshCommunity();});
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText('https://nualphaphi.com/event/'+id);notice('Event link copied.');const feedback=$('copy-feedback');feedback.textContent='Link copied';feedback.hidden=false;clearTimeout(window.copyFeedbackTimer);window.copyFeedbackTimer=setTimeout(()=>{feedback.hidden=true;},3500);$('copy').setAttribute('aria-label','Link copied');setTimeout(()=>$('copy').setAttribute('aria-label','Copy link'),2500);}catch{notice('Copy this link: https://nualphaphi.com/event/'+id);}};
 $('calendar').onclick=()=>{
- const escape=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/[,;]/g,'\\$&');
+ const escape=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r\n?|\n/g,'\\n').replace(/[,;]/g,'\\$&');
  const stamp=t=>new Date(t).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
- const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Nu Alpha Phi//985 Events//EN','BEGIN:VEVENT','UID:'+id+'@nualphaphi.com','DTSTAMP:'+stamp(Date.now()),'DTSTART:'+stamp(event.start),...(event.end?['DTEND:'+stamp(event.end)]:[]),'SUMMARY:'+escape(event.title),'DESCRIPTION:'+escape(event.description),'LOCATION:'+escape(event.locationTBD?'TBD':event.location),'URL:https://nualphaphi.com/event/'+id,'END:VEVENT','END:VCALENDAR'];
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Nu Alpha Phi//985 Events//EN','BEGIN:VEVENT','UID:'+id+'@nualphaphi.com','DTSTAMP:'+stamp(Date.now()),'DTSTART:'+stamp(event.start),'DTEND:'+stamp(event.end||new Date(event.start).getTime()+3600000),'SUMMARY:'+escape(event.title),'DESCRIPTION:'+escape(event.description),'LOCATION:'+escape(event.locationTBD?'TBD':event.location),'URL:https://nualphaphi.com/event/'+id,
+  'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:'+escape(event.title||'Event reminder'),'END:VALARM',
+  'END:VEVENT','END:VCALENDAR'];
  const blob=new Blob([lines.join('\r\n')+'\r\n'],{type:'text/calendar;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='985-event.ics';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 $('retry').onclick=load;firebase.auth().onAuthStateChanged(account);load();

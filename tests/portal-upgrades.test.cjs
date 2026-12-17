@@ -25,12 +25,6 @@ test('new portal modules initialize against the actual page markup',()=>{
  assert.ok(c.document.getElementById('p985-event-detail'));
  assert.equal(c.P985.searchButton().getAttribute('aria-label'),'Search the portal');
 });
-test('calendar exports preserve dates, escape user content and include a reminder',()=>{
- const c=setup();vm.runInContext(fs.readFileSync('js/portal-985-experience.js','utf8'),c);let result;
- c.P985.download=(name,body,type)=>result={name,body,type};
- c.P985.calendarFile({id:'gala',title:'Gala, 2026; chapter',description:'Line one\nLine two',location:'Boston',start:'2026-11-10T20:00:00Z'});
- assert.equal(result.type,'text/calendar');assert.match(result.body,/DTSTART:20261110T200000Z/);assert.match(result.body,/DTEND:20261110T210000Z/);assert.ok(result.body.includes('SUMMARY:Gala\\, 2026\\; chapter'));assert.match(result.body,/BEGIN:VALARM/);
-});
 test('attendee export neutralizes spreadsheet formulas and quotes fields',()=>{
  const c=setup();vm.runInContext(fs.readFileSync('js/portal-985-experience.js','utf8'),c);
  assert.equal(c.P985.csv([['=SUM(1,2)','Name "A"']]),'"\'=SUM(1,2)","Name ""A"""');

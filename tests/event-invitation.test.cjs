@@ -25,3 +25,24 @@ test('Open in 985 uses HTTPS and the web fallback keeps RSVP available without a
  assert.equal(fallback.getElementById('event').hidden,false);
  assert.equal(fallback.getElementById('login').hidden,false);
 });
+
+test('calendar download preserves dates, escapes user content and includes a reminder',async()=>{
+ const {document,ctx}=await page();
+ let file;
+ ctx.Blob=Blob;
+ ctx.URL={createObjectURL(blob){file=blob;return 'blob:test'},revokeObjectURL(){}};
+ ctx.setTimeout=fn=>fn();
+ ctx.sample={title:'Gala, 2026; chapter',description:'Line one\nLine two',location:'Boston',start:'2026-11-10T20:00:00Z'};
+ vm.runInContext('event=sample',ctx);
+ document.getElementById('calendar').click();
+ assert.match(file.type,/^text\/calendar/);
+ const body=await file.text();
+ assert.match(body,/DTSTART:20261110T200000Z/);
+ assert.match(body,/DTEND:20261110T210000Z/);
+ assert.ok(body.includes('SUMMARY:Gala\\, 2026\\; chapter'));
+ assert.ok(body.includes('DESCRIPTION:Line one\\nLine two'));
+ assert.ok(body.includes('BEGIN:VALARM\r\nTRIGGER:-PT15M\r\nACTION:DISPLAY'));
+ ctx.sample.end='2026-11-10T22:30:00Z';
+ document.getElementById('calendar').click();
+ assert.match(await file.text(),/DTEND:20261110T223000Z/);
+});

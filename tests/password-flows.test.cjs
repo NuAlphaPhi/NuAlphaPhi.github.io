@@ -5,7 +5,7 @@ const fs=require('node:fs');
 function setup(file,auth){
  const nodes=new Map();
  function el(id){if(!nodes.has(id))nodes.set(id,{value:'',hidden:true,disabled:false,textContent:'',handlers:{},addEventListener(k,f){this.handlers[k]=f},reportValidity(){return true},focus(){},reset(){this.wasReset=true},querySelector(){return el(id+'-submit')},classList:{toggle(){}},setAttribute(){},getAttribute(){return ''}});return nodes.get(id)}
- const document={getElementById:el,querySelectorAll:()=>[],documentElement:el('root')};
+ const document={getElementById:id=>id==="portalSignupForm"?null:el(id),querySelectorAll:()=>[],documentElement:el('root')};
  const window={napOnAuthReady(){},napSaveButtonStart(b){b.disabled=true},napSaveButtonDone(b){b.disabled=false}};
  vm.runInNewContext(fs.readFileSync(file,'utf8'),{document,window,auth,fetch:async()=>({json:async()=>({result:{accepted:true}})}),firebase:{auth:{EmailAuthProvider:{credential:(email,password)=>({email,password})}}}}, {filename:file});
  return {el,submit:async id=>{await el(id).handlers.submit.call(el(id),{preventDefault(){}});await new Promise(r=>setImmediate(r))}};
