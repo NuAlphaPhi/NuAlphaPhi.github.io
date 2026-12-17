@@ -229,3 +229,24 @@ test('loading state prevents duplicate submissions and resets after a failed sav
  assert.equal(button.disabled,false);assert.equal(button.textContent,'Link account');
  assert.equal(button.hasAttribute('aria-busy'),false);
 });
+
+test('linked discrepancies only flag name differences and missing records',async()=>{
+ const c=setup(),P=c.P985,root=c.document.createElement('section');
+ c.document.body.append(root);
+ const account={fullName:'Sample Member',pledgeName:'Example',chapter:'Alpha',pledgeClass:'Beta',semesterCrossed:'Fall',yearCrossed:2022,pledgeNumber:'03'};
+ const roster={...account,chapter:'Delta',pledgeClass:'Gamma',semesterCrossed:'',yearCrossed:'',pledgeNumber:'99'};
+ const row={account,roster,name:account.fullName,pledgeName:account.pledgeName,chapter:'Alpha',rosterID:'r'};
+ P.call=async()=>({accounts:[row,{...row,roster:{...roster,fullName:'Different',pledgeName:'Other'}},{...row,missingRoster:true,roster:{}}]});
+ vm.runInContext(fs.readFileSync('js/portal-roster-accounts.js','utf8'),c);
+ P.renderRosterAccounts(root);await new Promise(setImmediate);
+ const tab=label=>[...root.querySelectorAll('button')].find(b=>b.textContent===label).click();
+ tab('Linked (3)');
+ const card=root.querySelector('.p-card');
+ assert.match(card.textContent,/Delta · Gamma Class · #03/);
+ assert.doesNotMatch(card.textContent,/Fall|2022|#99|Alpha/);
+ assert.equal(card.querySelector('table'),null);
+ tab('Linked discrepancies (2)');
+ assert.equal(root.querySelectorAll('.p-card').length,2);
+ assert.match(root.textContent,/Linked roster entry is missing/);
+ assert.deepEqual([...root.querySelectorAll('tr:not(:first-child) th')].map(x=>x.textContent),['Full name','Pledge name']);
+});
