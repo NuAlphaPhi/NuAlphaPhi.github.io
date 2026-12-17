@@ -10,7 +10,16 @@ P.rosterPerson=id=>{
 P.roleCandidates=()=>{
  const data=P.rosterData;if(!data)return P.brothers;
  const linked=new Set(Object.values(data.accountLinks||{}).map(l=>l.rosterID));
- return [...P.brothers,...data.people.filter(r=>!linked.has(r.id)).map(r=>P.rosterPerson(r.id)).filter(b=>b&&!b.disaffiliated&&!b.fallen&&!P.brothers.some(a=>a.chapter===b.chapter&&String(a.pledgeName||'').toLowerCase()===String(b.pledgeName||'').toLowerCase()&&[a.firstName,a.middleName,a.lastName].filter(Boolean).join(' ').toLowerCase()===b.fullName.toLowerCase()))];
+ const classes=new Map(data.classes.map(c=>[c.id,c]));
+ const identity=(chapter,pledge,name)=>JSON.stringify([chapter,String(pledge||'').toLowerCase(),String(name||'').toLowerCase()]);
+ const accounts=new Set(P.brothers.map(a=>identity(a.chapter,a.pledgeName,[a.firstName,a.middleName,a.lastName].filter(Boolean).join(' '))));
+ const result=[...P.brothers];
+ for(const r of data.people){
+  if(linked.has(r.id)||r.disaffiliated||r.fallen)continue;
+  const c=classes.get(r.classID)||{};
+  if(!accounts.has(identity(c.chapter,r.pledgeName,r.fullName)))result.push({...r,uid:prefix+r.id,chapter:c.chapter||'',pledgeClass:c.pledgeClass||'',firstName:r.fullName||'',lastName:'',rosterOnly:true});
+ }
+ return result;
 };
 const author=P.author;P.author=(uid,...args)=>{
  if(!String(uid).startsWith(prefix))return author(uid,...args);

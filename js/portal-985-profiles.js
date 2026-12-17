@@ -64,11 +64,25 @@
   P.profileLineage = function (brother, data = P.rosterData) {
     if (!data) return {status:'loading', big:null, littles:[]};
     const tree = data.tree || [], account = data.accountLinks?.[brother.uid];
-    const selected = data.links?.[brother.rosterOnly ? brother.id : account?.rosterID]?.treeID;
+    const rosterID = brother.rosterOnly ? brother.id : account?.rosterID;
+    const selected = data.links?.[rosterID]?.treeID;
     const norm = value => String(value || '').normalize('NFKC').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
     let node;
     if (selected) node = tree.find(t => t.id === selected);
-    else {
+    else if (rosterID) {
+      // A verified roster identity takes precedence over account display names.
+      const record = data.people?.find(r => r.id === rosterID);
+      const cohort = record && data.classes?.find(c => c.id === record.classID);
+      const classKey = v => norm(v).replace(/ class$/, '');
+      const name = norm(record?.fullName), pledge = norm(record?.pledgeName);
+      const chapter = norm(cohort?.chapter), group = classKey(cohort?.pledgeClass);
+      if (name && pledge && chapter && group) {
+        const matches = tree.filter(t => norm(t.name) === name && norm(t.pledgeName) === pledge &&
+          norm(t.chapter) === chapter && classKey(t.pledgeClass) === group);
+        if (matches.length === 1 && !Object.values(data.links || {}).some(l => l.treeID === matches[0].id))
+          node = matches[0];
+      }
+    } else {
       // A complete, unique identity match can be displayed without merging records.
       const fullName = norm([brother.firstName, brother.middleName, brother.lastName].filter(Boolean).join(' '));
       const matches = tree.filter(t => fullName && norm(brother.pledgeName) && norm(brother.chapter) && norm(t.name) === fullName && norm(t.pledgeName) === norm(brother.pledgeName) && norm(t.chapter) === norm(brother.chapter));
@@ -85,7 +99,7 @@
     if(family.status==='linked') header.append(P.button('View tree ↗',()=>window.napFocusFamilyMember(family.node.id),'p-lineage-link'));
     box.append(header);
     if(family.status!=='linked') {
-      box.append(P.el('p','p-lineage-empty',family.status==='loading'?'Loading connections…':'Your family-tree connection hasn’t been linked yet. An administrator can help.'));
+      box.append(P.el('p','p-lineage-empty',family.status==='loading'?'Loading connections…':'No verified family tree match yet. An administrator can review the tree record.'));
       return box;
     }
     const grid=P.el('div','p-lineage-grid');

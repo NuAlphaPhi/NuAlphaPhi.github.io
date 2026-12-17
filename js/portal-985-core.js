@@ -144,10 +144,29 @@
     e.textContent =
       error?.message || "Couldn’t complete that request. Please try again.";
   };
-  P.run = async (root, fn) => {
+  P.busy = async (button, label, task) => {
+    if (!button) return task();
+    if (button.getAttribute("aria-busy") === "true") return;
+    const children = [...button.childNodes], disabled = button.disabled;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    const status = P.el("span", "p-working", label);
+    status.setAttribute("role", "status");
+    button.replaceChildren(status);
+    try { return await task(); }
+    finally {
+      button.replaceChildren(...children);
+      button.removeAttribute("aria-busy");
+      button.disabled = disabled;
+    }
+  };
+  P.run = async (root, fn, button = document.activeElement) => {
     try {
       root.querySelector(".p-error")?.remove();
-      await fn();
+      if (button?.tagName === "BUTTON" && !button.disabled && root.contains(button) &&
+          button.closest(".p-admin-content, .p-brotherhood-admin")) {
+        await P.busy(button, "Saving…", fn);
+      } else await fn();
     } catch (e) {
       P.error(root, e);
     }

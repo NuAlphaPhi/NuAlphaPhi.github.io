@@ -1,16 +1,39 @@
 (function(){
  'use strict';const P=P985,OWNER='vfC9YS7AqvY3Hyr0pfGYg38GVzs1';
- let cache=null;
+ let cache=null,pending=null,version=0;
+ function members(){
+  if(!pending){
+   const request=P.call('discordPortal',{action:'list'}).finally(()=>{if(pending===request)pending=null;});
+   pending=request;
+  }
+  return pending;
+ }
  P.renderDiscordLinks=async root=>{
   if(P.uid!==OWNER)return;
   const bar=P.el('div','p-discord-toolbar'),search=P.field('Search usernames, nicknames, brothers or roles','search'),filter=P.select('Show',['Unlinked brothers','Linked members','All unlinked members'],'Unlinked brothers'),list=P.el('div','p-discord-list'),pager=P.el('div','p-discord-pager'),status=P.el('p','p-muted','Loading Discord members…');let data=cache,page=0;
-  const refresh=P.button('Refresh',async()=>{refresh.disabled=true;try{data=await P.call('discordPortal',{action:'list'});cache=data;page=0;draw();}catch(e){status.textContent=e.message;}finally{refresh.disabled=false;}},'p-btn');
+  status.setAttribute('role','status');
+  async function reload(resetPage){
+   const current=version;
+   status.classList.add('p-working');
+   status.textContent=data?'Refreshing Discord members…':'Loading Discord members…';
+   refresh.disabled=true;
+   try{
+    const result=await members();
+    if(current!==version)return;
+    data=cache=result;if(resetPage)page=0;draw();
+   }catch(e){status.textContent='Could not refresh Discord members. '+e.message;}
+   finally{if(current===version){refresh.disabled=false;status.classList.remove('p-working');}}
+  }
+  const refresh=P.button('Refresh',()=>reload(true),'p-btn');
   bar.append(search.wrap,filter.wrap,refresh);root.append(P.el('p','p-muted','Only VIRO can access this section. Link a Discord member to their brother identity, then assign their Bros and chapter roles and default server nickname.'),bar,status,list,pager);
   async function choose(member){
    const box=P.el('div'),field=P.field('Find a brother by real name, pledge name, chapter or class','search'),results=P.el('div','p-discord-picker');box.append(P.el('p','',member.username+(member.nickname?' · '+member.nickname:'')),field.wrap,results);const dialog=P.dialog('Link Discord account',box);
    function drawChoices(){const q=field.input.value.trim().toLowerCase();results.replaceChildren();const choices=data.people.filter(p=>[p.name,p.pledgeName,p.chapter,p.pledgeClass].join(' ').toLowerCase().includes(q)).slice(0,40);
     for(const person of choices){const button=P.button(person.pledgeName+' · '+person.name+' — '+person.chapter+' / '+person.pledgeClass,async()=>{
-      button.disabled=true;try{const preview=await P.call('discordPortal',{action:'preview',discordID:member.id,identityKey:person.key});confirm(preview,dialog);}catch(e){P.error(box,e);}finally{button.disabled=false;}
+      if(box.hasAttribute('aria-busy'))return;
+      box.setAttribute('aria-busy','true');field.input.disabled=true;
+      try{const preview=await P.busy(button,'Checking…',()=>P.call('discordPortal',{action:'preview',discordID:member.id,identityKey:person.key}));confirm(preview,dialog);}
+      catch(e){P.error(box,e);}finally{field.input.disabled=false;box.removeAttribute('aria-busy');}
      },'p-btn');results.append(button);}if(!choices.length)results.append(P.empty('No matching brothers.'));
    }
    function confirm(preview,dialog){const p=preview.person;box.replaceChildren(P.el('h3','',p.pledgeName+' · '+p.name),P.el('p','',p.chapter+' Chapter · '+p.pledgeClass+' Class'),P.el('p','p-muted','Crossed '+[p.term,p.year].filter(Boolean).join(' ')),P.el('p','','Big: '+(p.big||'Not recorded')),P.el('p','','Littles: '+(p.littles.join(', ')||'None recorded')),P.el('p','','Discord: @'+preview.username+(preview.nickname?' · '+preview.nickname:'')));
@@ -21,7 +44,10 @@
      for(const account of preview.existingAccounts||[])warning.append(P.el('p','p-muted',(account.username?'@'+account.username:'Discord ID '+account.id)+(account.nickname?' · '+account.nickname:'')));
      const label=P.el('label','p-discord-link-ack');acknowledge=document.createElement('input');acknowledge.type='checkbox';label.append(acknowledge,P.el('span','','Yes, this is another Discord account belonging to the same brother.'));warning.append(label);box.append(warning);
     }
-    const confirmButton=P.button(preview.requiresAdditionalConfirmation?'Link additional account':'Confirm link',async()=>{confirmButton.disabled=true;try{const result=await P.call('discordPortal',{action:'confirm',requestID:preview.requestID,confirmAdditionalAccount:acknowledge?.checked===true});dialog.close();cache=null;data=await P.call('discordPortal',{action:'list'});cache=data;draw();if(result.warning)P.dialog('Link saved · server updates need attention',P.el('p','',result.warning));}catch(e){P.error(box,e);}finally{confirmButton.disabled=!!acknowledge&&!acknowledge.checked;}},'p-btn p-primary');if(acknowledge){confirmButton.disabled=true;acknowledge.onchange=()=>{confirmButton.disabled=!acknowledge.checked;};}box.append(confirmButton);
+    const confirmButton=P.button(preview.requiresAdditionalConfirmation?'Link additional account':'Confirm link',async()=>{if(confirmButton.disabled)return;if(acknowledge)acknowledge.disabled=true;try{const result=await P.busy(confirmButton,'Linking…',()=>P.call('discordPortal',{action:'confirm',requestID:preview.requestID,confirmAdditionalAccount:acknowledge?.checked===true}));
+     member.identityKey=p.key;version++;pending=null;cache=null;
+     dialog.close();draw();void reload(false);
+     if(result.warning)P.dialog('Link saved · server updates need attention',P.el('p','',result.warning));}catch(e){P.error(box,e);}finally{if(acknowledge)acknowledge.disabled=false;confirmButton.disabled=!!acknowledge&&!acknowledge.checked;}},'p-btn p-primary');if(acknowledge){confirmButton.disabled=true;acknowledge.onchange=()=>{confirmButton.disabled=!acknowledge.checked;};}box.append(confirmButton);
    }
    field.input.oninput=drawChoices;drawChoices();field.input.focus();
   }
@@ -30,7 +56,7 @@
    const term={fall:'Fall',spring:'Spring',summer:'Summer'}[String(person?.term||'').toLowerCase()],defaultName=person?.pledgeName&&term&&person.year?person.pledgeName+' / '+term+' '+person.year:null;
    box.append(P.el('p','p-muted','Changes this server only. Discord usernames stay unchanged.'),field.wrap,P.el('p','p-muted',defaultName?'Default: '+defaultName:'Add crossing details to the portal record to use the default nickname.'));
    const actions=P.el('div','p-discord-toolbar'),dialog=P.dialog('Edit server nickname',box);
-   async function save(useDefault){custom.disabled=true;reset.disabled=true;try{const result=await P.call('discordPortal',{action:'nickname',discordID:member.id,useDefault,nickname:field.input.value});member.nickname=result.nickname;cache=data;dialog.close();draw();}catch(e){P.error(box,e);}finally{custom.disabled=false;reset.disabled=!defaultName;}}
+   async function save(useDefault){custom.disabled=true;reset.disabled=true;try{const result=await P.busy(useDefault?reset:custom,'Saving…',()=>P.call('discordPortal',{action:'nickname',discordID:member.id,useDefault,nickname:field.input.value}));member.nickname=result.nickname;cache=data;dialog.close();draw();}catch(e){P.error(box,e);}finally{custom.disabled=false;reset.disabled=!defaultName;}}
    const custom=P.button('Save nickname',()=>save(false),'p-btn p-primary'),reset=P.button('Use default',()=>save(true),'p-btn');reset.disabled=!defaultName;actions.append(custom,reset);box.append(actions);field.input.focus();
   }
   function draw(){if(!data)return;list.replaceChildren();pager.replaceChildren();const roleMap=new Map(data.roles.map(r=>[r.id,r.name])),people=new Map(data.people.map(p=>[p.key,p]));const q=search.input.value.toLowerCase().trim();const rows=data.members.filter(m=>filter.input.value==='Linked members'?!!m.identityKey:!m.identityKey&&(filter.input.value==='All unlinked members'||m.bro)).filter(m=>{const p=people.get(m.identityKey);return [m.username,m.nickname,m.displayName,p?.name,p?.pledgeName,...m.roles.map(id=>roleMap.get(id))].join(' ').toLowerCase().includes(q);}).sort((a,b)=>(a.nickname||a.username).localeCompare(b.nickname||b.username));

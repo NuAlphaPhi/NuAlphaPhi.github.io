@@ -200,3 +200,32 @@ test('notification inbox closes outside, stays open inside, and keeps bell state
  c.document.body.dispatchEvent(new c.Event('pointerdown',{bubbles:true}));assert.equal(panel.hidden,true);assert.equal(bell.getAttribute('aria-expanded'),'false');
  bell.click();assert.equal(panel.hidden,false);bell.click();assert.equal(panel.hidden,true);
 });
+
+test('verified roster names resolve lineage when an account name differs, without guessing',()=>{
+ const c=setup();vm.runInContext(fs.readFileSync('js/portal-985-profiles.js','utf8'),c);
+ const member={uid:'member',firstName:'Alternate',lastName:'Name',pledgeName:'Kroc',chapter:'Delta'};
+ const node={id:'tree',name:'Example Brother',pledgeName:'Kroc',chapter:'Delta',pledgeClass:'Gamma Class',bigId:'big'};
+ const data={classes:[{id:'c',chapter:'Delta',pledgeClass:'Gamma'}],people:[{id:'r',classID:'c',fullName:'Example Brother',pledgeName:'Kroc'}],
+  accountLinks:{member:{rosterID:'r'}},tree:[node,{id:'big'},{id:'a',bigId:'tree'},{id:'b',bigId:'tree'}]};
+ const resolve=()=>c.P985.profileLineage(c.P985.rosterProfile(member,data),data);
+ assert.equal(resolve().big.id,'big');
+ assert.deepEqual(Array.from(resolve().littles,n=>n.id),['a','b']);
+ data.tree.push({...node,id:'duplicate'});
+ assert.equal(resolve().status,'unmatched');
+ data.tree.pop();data.links={other:{treeID:'tree'}};
+ assert.equal(resolve().status,'unmatched');
+ data.links={r:{treeID:'missing'}};
+ assert.equal(resolve().status,'unmatched');
+});
+test('loading state prevents duplicate submissions and resets after a failed save',async()=>{
+ const {P985:P}=setup(),button=P.button('Link account',()=>{});
+ let reject,attempts=0;
+ const task=()=>{attempts++;return new Promise((_,fail)=>{reject=fail;});};
+ const first=P.busy(button,'Linking…',task);
+ assert.equal(button.disabled,true);assert.equal(button.getAttribute('aria-busy'),'true');
+ assert.equal(button.querySelector('[role=status]').textContent,'Linking…');
+ await P.busy(button,'Linking…',task);assert.equal(attempts,1);
+ reject(Error('offline'));await assert.rejects(first,/offline/);
+ assert.equal(button.disabled,false);assert.equal(button.textContent,'Link account');
+ assert.equal(button.hasAttribute('aria-busy'),false);
+});

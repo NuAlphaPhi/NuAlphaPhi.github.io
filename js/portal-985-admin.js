@@ -1,7 +1,7 @@
 (function () {
   "use strict";
   const P = P985;
-  document.addEventListener("p985:roster",()=>{ if(["Roster discrepancies","Statistics"].includes(section) && P.me.isAdmin) render(); });
+  document.addEventListener("p985:roster",()=>{ if(["Roster discrepancies","Statistics","Leadership"].includes(section) && P.me.isAdmin) render(); });
   document.addEventListener("p985:platform-usage",()=>{if(section==="Statistics"&&P.me.isAdmin)render();});
   let accounts = [], sessions = [], presenceError = false;
   let reports = [];
@@ -57,6 +57,19 @@
     render();
   };
   function render() {
+    // Keep open pickers, search and in-flight requests alive across unrelated snapshots.
+    const pendingCounts={'Applications':apps.filter(a=>['pending','hold'].includes(a.status)).length,'Content reports':reports.filter(r=>r.status==='open').length,'Events':(P.events||[]).filter(e=>e.status==='pending').length,'Announcements':announcementRequests.filter(r=>r.status==='pending').length};
+    const active = P.root("admin")?.querySelector(".p-admin-content");
+    if (P.me.isAdmin && active?.dataset.adminUid === P.uid &&
+        active.getAttribute("aria-label") === section && ["Roster links","Discord Links"].includes(section)) {
+      P.root("admin").querySelectorAll(".p-admin-nav-item").forEach(button=>{
+        const count=pendingCounts[button.firstChild.textContent];
+        if(count===undefined)return;
+        button.querySelector(".p-admin-nav-count")?.remove();
+        if(count)button.append(P.el("span","p-admin-nav-count",count));
+      });
+      return;
+    }
     const root = P.root("admin");
     root.classList.add("p-admin-page");
     root.replaceChildren(
@@ -97,7 +110,7 @@
     if(P.uid==='vfC9YS7AqvY3Hyr0pfGYg38GVzs1')options.push('Discord Links');
     if (!options.includes(section)) section = options[0];
     window.NAP_ROUTES.adminSection = window.NAP_ROUTES.slug(section);
-    const pendingCounts={'Applications':apps.filter(a=>['pending','hold'].includes(a.status)).length,'Content reports':reports.filter(r=>r.status==='open').length,'Events':(P.events||[]).filter(e=>e.status==='pending').length,'Announcements':announcementRequests.filter(r=>r.status==='pending').length};
+
     tabs.setAttribute('aria-label','Administration sections');
     for(const [label,sections] of [['Review',['Class leadership requests','Applications','Content reports','Events','Announcements']],['People',['Discord Links','Accounts','Roster links','Leadership','Pledging','Actives & alumni','Alumni advisors','Admins']],['Records',['Newly Crossed','Statistics','Roster discrepancies','Activity']]]){
       const available=sections.filter(t=>options.includes(t));if(!available.length)continue;
@@ -115,7 +128,7 @@
       roles.input.onchange=draw;box.append(roles.wrap,list,P.el('small','p-muted','Preview only. To change access, use the leadership or membership controls.'));draw();P.dialog('Permission preview',box);
     }),'p-admin-header-action'));
 
-    const content = P.el("section", "p-admin-content");content.setAttribute('aria-label',section);layout.append(content);
+    const content = P.el("section", "p-admin-content");content.dataset.adminUid=P.uid;content.setAttribute('aria-label',section);layout.append(content);
     const title=P.el('header','p-admin-content-heading');title.append(P.el('h2','',section));
     if(pendingCounts[section])title.append(P.el('span','p-admin-nav-count',pendingCounts[section]+' to review'));
     content.append(title);
@@ -293,9 +306,30 @@
     }
     if (section === "Leadership") {
       const multiple=(title,prefix)=>{
-        const grid=group(content,title,"Choose any brother, including brothers without portal accounts.");
-        grid.append(P.button("Add "+title,()=>choose(title,uid=>P.call("manageLeadership",{action:"assign",slot:prefix+uid,uid,expectedUid:slots[prefix+uid]||""}),()=>true,true)));
-        Object.entries(slots).filter(([key])=>key.startsWith(prefix)).forEach(([key,uid])=>grid.append(P.row(P.author(uid),P.button("Remove",()=>P.run(grid,()=>P.call("manageLeadership",{action:"assign",slot:key,uid:"",expectedUid:uid}))))));
+        const members=Object.entries(slots).filter(([key,uid])=>key.startsWith(prefix)&&uid);
+        const grid=group(content,title,'');
+        grid.className='p-team-list';
+        const heading=grid.previousElementSibling;
+        heading.classList.add('p-team-heading');
+        heading.querySelector('p').remove();
+        heading.firstChild.append(P.el('span','p-team-count',String(members.length)));
+        const add=P.button('+ Add member',()=>choose(title,uid=>P.call("manageLeadership",{action:"assign",slot:prefix+uid,uid,expectedUid:slots[prefix+uid]||""}),()=>true,true),'p-btn primary');
+        add.setAttribute('aria-label','Add member to '+title);
+        heading.append(add);
+        for(const [key,uid] of members){
+          const roster=uid.startsWith('roster_');
+          const person=(roster?P.rosterPerson(uid):P.person(uid))||{};
+          const name=P.name(person),row=P.el('div','p-team-row');
+          const profile=P.button('',()=>P.profile(uid),'p-team-profile');
+          const text=P.el('span','p-team-info');
+          text.append(P.el('strong','',name),P.el('small','p-muted',[person.chapter,person.pledgeClass].filter(Boolean).join(' · ')));
+          profile.append(P.avatar(person),text);
+          if(roster)profile.append(P.el('span','p-team-badge','Roster only'));
+          const remove=P.button('Remove',()=>P.run(row,()=>P.call("manageLeadership",{action:"assign",slot:key,uid:"",expectedUid:uid})),'p-team-remove');
+          remove.setAttribute('aria-label','Remove '+name+' from '+title);
+          row.append(profile,remove);grid.append(row);
+        }
+        if(!members.length)grid.append(P.el('p','p-muted','No members assigned yet.'));
       };
       multiple("Board of Directors","director-");
       const national=group(content,"National Board","Assign national officers.");
@@ -465,14 +499,14 @@
             if (box.getAttribute("aria-busy") === "true") return;
             box.setAttribute("aria-busy", "true");
             list.querySelectorAll("button").forEach(button => button.disabled = true);
-            action.textContent = "Saving…";
+            action.textContent = "Saving…";action.classList.add("p-working");
             try {
               box.querySelector(".p-error")?.remove();
               await save(b.uid);
               d.close();
             } catch (error) {
               P.error(box, error);
-              action.textContent = "Select →";
+              action.textContent = "Select →";action.classList.remove("p-working");
             } finally {
               box.removeAttribute("aria-busy");
               list.querySelectorAll("button").forEach(button => button.disabled = false);
