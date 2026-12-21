@@ -10,14 +10,15 @@
   }
   function destination(){
     let next=new URLSearchParams(location.search).get('next');
-    if (/^\/nusletter\/(?:\?issue=nus-letter-[a-z0-9-]{1,80})?$/.test(next)) return next;
     if(next)next=next.replace(/^\/portal-home(?:\.html)?(?=\/|[?#]|$)/,'/portal');
+    // Both current and legacy newsletter sign-ins go straight to the dedicated reader.
+    const issue = /^(?:\/nusletter|\/portal\/announcements)\/?\?issue=(nus-letter-[a-z0-9-]{1,80})$/.exec(next);
+    if (issue) return "/nusletter/?issue=" + issue[1];
+    if (next === "/nusletter" || next === "/nusletter/") return "/nusletter/?issue=nus-letter-2025-2026";
     return next&&/^\/portal(?:\/(?!login(?:[/?#]|$))[a-z-]+(?:\/[A-Za-z0-9_-]+)?)?\/?(?:[?#].*)?$/.test(next)?next:'/portal';
   }
   var toggleBtns = document.querySelectorAll(".portal-auth__toggle-btn");
-  const newsletterLink = window.location?.search && /^(?:\/portal\/announcements\/?\?issue=nus-letter-[a-z0-9-]{1,80}|\/nusletter\/(?:\?issue=nus-letter-[a-z0-9-]{1,80})?)$/.test(
-    new URLSearchParams(window.location?.search).get("next") || ""
-  );
+  const newsletterLink = window.location?.search && destination().startsWith("/nusletter/");
   if (newsletterLink) {
     document.title = "Read NU’S LETTER · Nu Alpha Phi";
     document.querySelector(".portal-panel .section-title").textContent = "NU’S LETTER";
@@ -127,7 +128,8 @@
             if (newsletterLink) await auth.signOut();
             throw Error(application.exists?'Your application is '+application.data().status+'. You will be notified when a decision is made.':'Your account does not yet have an approved brother profile. Contact an administrator.');
           }
-          window.location.href = destination();
+          if (newsletterLink) window.location.replace(destination());
+          else window.location.href = destination();
         })
         .catch(function (err) {
           showError(signinError, authErrorMessage(err));

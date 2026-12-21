@@ -45,7 +45,12 @@ test('sign-in returns to portal deep links and rejects outside destinations',()=
  const source=fs.readFileSync('js/portal-login.js','utf8');
  const fn=source.slice(source.indexOf('  function destination()'),source.indexOf('  var toggleBtns'));
  const destination=next=>vm.runInNewContext(fn+'\ndestination()', {URLSearchParams,location:{search:'?next='+encodeURIComponent(next)}});
- for(const path of ['/portal','/portal/home/post-one','/nusletter/','/nusletter/?issue=nus-letter-2027','/portal/announcements/?issue=nus-letter-2025-2026','/portal/channel/finance','/portal/admin/newlycrossed','/portal/profile/viro'])assert.equal(destination(path),path);
+ for(const path of ['/portal','/portal/home/post-one','/nusletter/?issue=nus-letter-2027','/portal/channel/finance','/portal/admin/newlycrossed','/portal/profile/viro'])assert.equal(destination(path),path);
+ for(const path of ['/nusletter','/nusletter/','/portal/announcements/?issue=nus-letter-2025-2026','/portal/announcements?issue=nus-letter-2025-2026']){
+   assert.equal(destination(path),'/nusletter/?issue=nus-letter-2025-2026');
+ }
+ assert.equal(destination('/portal/announcements/'),'/portal/announcements/');
+ assert.equal(destination('/portal-home/announcements/?issue=nus-letter-2027'),'/nusletter/?issue=nus-letter-2027');
  assert.equal(destination('/portal-home/messages/chat-1'),'/portal/messages/chat-1');
  for(const path of ['/nusletter/?issue=//evil.com','//evil.com','https://evil.com','/portal/login','/portal/../outside'])assert.equal(destination(path),'/portal');
 });
