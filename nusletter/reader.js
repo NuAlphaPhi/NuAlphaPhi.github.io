@@ -4,10 +4,18 @@ const standard = "nus-letter-2025-2026";
 const id = new URLSearchParams(location.search).get("issue") || standard;
 const mobile = matchMedia("(max-width:960px)");
 const sections = [
-  ["In this issue", [[1,"Cover"],[2,"About the letter"],[3,"Contents"],[4,"985 app"],[5,"Upcoming events"],[8,"National Board"],[11,"National interns"],[12,"National events"],[16,"Alumni award"],[17,"Brothers in business"],[22,"Our donors"]]],
-  ["Chapters", [[24,"Alpha"],[25,"Beta"],[27,"Gamma"],[28,"Delta"],[29,"Epsilon"],[30,"Zeta"],[31,"Eta"],[33,"Theta"],[35,"Iota"],[36,"Kappa"]]],
-  ["Looking forward", [[40,"Closing letter"],[41,"What’s next"],[46,"Back cover"]]]
+  ["Opening pages", [[1,"Cover"],[2,"About the letter"],[3,"Contents"],[4,"985 app"]]],
+  ["Upcoming events", [[5,"Event calendar"],[6,"Alumni Social"],[7,"National Meeting"]]],
+  ["National Board", [[8,"Meet the board"],[11,"Meet the interns"]]],
+  ["National events", [[12,"Spring Service"],[13,"Neo Retreat"],[14,"Chapter Wars"],[15,"National Gala"]]],
+  ["Alumni & business", [[16,"Distinguished Alumni Award"],[17,"Brothers in Business"],[18,"NANO Nuclear Energy"],[20,"MKC Threads"],[22,"Sterling Grapes & Grains"],[24,"Evergreen on 38"],[26,"Our donors"]]],
+  ["Chapters", [[27,"Chapter directory"],[28,"Alpha"],[29,"Beta"],[31,"Gamma"],[32,"Delta"],[33,"Epsilon"],[34,"Zeta"],[35,"Eta"],[37,"Theta"],[39,"Iota"],[40,"Boston University (Kappa)"]]],
+  ["Looking forward", [[43,"The future of Nu Alpha Phi"],[44,"Closing letter"],[45,"What’s next"],[46,"Chapter advisors"],[47,"Chapter requirements"],[48,"Board of Directors"],[49,"Pledging policies"],[50,"Moving forward"],[51,"Back cover"]]]
 ];
+// Four business profiles expanded to two pages each, and page 47 is new.
+function revisedPage(page) {
+  return page + [19,20,21,22,43].filter(start=>page>=start).length;
+}
 let pdf, lib, loading, owner, positionKey, current=1, zoom=1, mode="width", marked=false;
 const rendered=new Map();
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
@@ -29,7 +37,7 @@ reader.addEventListener("pointerdown",()=>{if(mobile.matches)setMenu(false)});
 mobile.onchange=()=>setMenu(!mobile.matches);
 
 function navigation() {
-  const groups=id===standard ? sections : [["Pages",Array.from({length:pdf.numPages},(_,i)=>[i+1,"Page "+(i+1)])]];
+  const groups=id===standard && pdf.numPages===51 ? sections : [["Pages",Array.from({length:pdf.numPages},(_,i)=>[i+1,"Page "+(i+1)])]];
   for(const [label,items] of groups) {
     const heading=document.createElement("h2");
     heading.textContent=label;
@@ -223,8 +231,14 @@ async function openIssue(user){
     node.setAttribute("aria-label","Page "+i);
     pages.append(node);
   }
-  positionKey="985.reading."+owner+"."+id;
-  try{current=clamp(parseInt(localStorage.getItem(positionKey),10)||1,1,pdf.numPages)}catch{}
+  const previousKey="985.reading."+owner+"."+id;
+  const revised=id===standard && pdf.numPages===51;
+  positionKey=revised ? previousKey+".51" : previousKey;
+  try {
+    const saved=parseInt(localStorage.getItem(positionKey),10);
+    const prior=!saved && revised ? parseInt(localStorage.getItem(previousKey),10) : 0;
+    current=clamp(saved || revisedPage(prior || 1),1,pdf.numPages);
+  } catch {}
   $("tools").hidden=$("save").hidden=false;
   navigation();
   layout();
