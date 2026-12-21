@@ -14,6 +14,14 @@
     return next&&/^\/portal(?:\/(?!login(?:[/?#]|$))[a-z-]+(?:\/[A-Za-z0-9_-]+)?)?\/?(?:[?#].*)?$/.test(next)?next:'/portal';
   }
   var toggleBtns = document.querySelectorAll(".portal-auth__toggle-btn");
+  const newsletterLink = window.location?.search && /^\/portal\/announcements\/?\?issue=nus-letter-[a-z0-9-]{1,80}$/.test(
+    new URLSearchParams(window.location?.search).get("next") || ""
+  );
+  if (newsletterLink) {
+    document.title = "Read NU’S LETTER · Nu Alpha Phi";
+    document.querySelector(".portal-panel .section-title").textContent = "NU’S LETTER";
+    document.querySelector(".portal-panel__text").textContent = "Sign in with your 985 account to read the annual newsletter. New here? Request an account, then return to this link and sign in once an admin approves you.";
+  }
   var panels = {
     signin: document.getElementById("authPanelSignin"),
     reset: document.getElementById("authPanelReset"),
@@ -115,6 +123,7 @@
           const value=profile.data();
           if(!value||value.disabled||(value.membershipStatus&&value.membershipStatus!=='approved')){
             const application=await db.doc('membershipApplications/'+credential.user.uid).get();
+            if (newsletterLink) await auth.signOut();
             throw Error(application.exists?'Your application is '+application.data().status+'. You will be notified when a decision is made.':'Your account does not yet have an approved brother profile. Contact an administrator.');
           }
           window.location.href = destination();
@@ -189,6 +198,7 @@
           try { credential=await auth.createUserWithEmailAndPassword(email,password); }
           catch(error){if(error.code!=='auth/email-already-in-use')throw error;credential=await auth.signInWithEmailAndPassword(email,password);}
           await callable('submitMembership',fields,true);
+          if (newsletterLink) await auth.signOut();
           signupForm.reset();document.getElementById('portal-signup-custom-code').hidden=true;document.getElementById('portal-signup-custom-code').required=false;showError(signupError,'Your application is being reviewed. Please try signing in again in 24 hours. An administrator may contact you by text or email if more information is needed. In most cases, you’ll also receive a text or email once you’re approved.');
         })
         .catch(function (err) {

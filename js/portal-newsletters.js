@@ -90,6 +90,8 @@
     };
   }
   P.issueArchive = root => {
+    const requested = new URLSearchParams(window.location?.search).get("issue");
+    let opened = false;
     const section=P.el("section","p-card nu-archive");
     archive=P.el("details");
     section.append(archive);
@@ -102,7 +104,14 @@
       for(const issue of issues) archive.append(P.row(P.el("strong","",issue.issueTitle),P.issueButton(issue)));
       if(current?.id!==issues[0]?.id)popup?.close();
       current=issues[0];
-      if(current)prompt(current);
+      if (requested) {
+        const target = issues.find(issue => issue.id === requested);
+        if (target && !opened) {
+          opened = true;
+          archive.open = true;
+          read(target);
+        }
+      } else if (current) prompt(current);
       P.mergeIssues(issues);
     }, section);
   };

@@ -5,7 +5,7 @@ const vm=require("node:vm");
 const code=require("node:fs").readFileSync("js/portal-newsletters.js","utf8");
 const wait=()=>new Promise(resolve=>setImmediate(resolve));
 const issue={id:"nus-letter-2025-2026",issueTitle:"NU’S LETTER 2025–2026",body:"Annual issue",createdAt:1,kind:"announcement"};
-function setup({read=false,admin=false,ok=true}={}){
+function setup({read=false,admin=false,ok=true,search=""}={}){
   const {document}=parseHTML("<html><body></body></html>");
   const mem=()=>{const values=new Map();return {setItem:(k,v)=>values.set(k,v),getItem:k=>values.get(k)}};
   const dialogs=[],marks=[],user={uid:"me",metadata:{lastSignInTime:"today"},getIdToken:async()=>"test"};
@@ -15,7 +15,7 @@ function setup({read=false,admin=false,ok=true}={}){
     row:(...items)=>{const r=el("div");r.append(...items);return r},
     dialog:(title,body)=>{const d=el("dialog");d.open=true;d.append(body);d.close=()=>d.open=false;dialogs.push(d);return d}};
   const db={collection:()=>({where:()=>({})}),doc:path=>({get:async()=>({exists:read,metadata:{fromCache:false}}),set:async()=>marks.push(path)})};
-  vm.runInNewContext(code,{window:{P985:P},db,auth:{currentUser:user},firebase:{app:()=>({options:{storageBucket:"test"}})},localStorage:mem(),sessionStorage:mem(),AbortController,URL,navigator:{pdfViewerEnabled:true},fetch:async()=>({ok,blob:async()=>new Blob(["%PDF-1.7"])})});
+  vm.runInNewContext(code,{window:{P985:P,location:{search}},URLSearchParams,db,auth:{currentUser:user},firebase:{app:()=>({options:{storageBucket:"test"}})},localStorage:mem(),sessionStorage:mem(),AbortController,URL,navigator:{pdfViewerEnabled:true},fetch:async()=>({ok,blob:async()=>new Blob(["%PDF-1.7"])})});
   P.issueArchive(document.body);P.feed([issue]);
   return {dialogs,marks,document,P,user};
 }
@@ -41,4 +41,12 @@ test("only a loaded PDF counts as opened",async()=>{
     if(ok){dialogs[1].querySelector("iframe").onload();assert.equal(marks.length,1);dialogs[1].cleanup()}
     else assert.match(dialogs[1].textContent,/Couldn’t load/);
   }
+});
+test("share link opens the specified edition once, even after permanent dismissal",async()=>{
+  const {dialogs,P}=setup({read:true,search:"?issue="+issue.id});
+  await wait();
+  P.feed([issue,{...issue,id:"nus-letter-new",createdAt:3}]);await wait();
+  assert.equal(dialogs.length,1);
+  assert.equal(dialogs[0].querySelector("iframe").title,issue.issueTitle);
+  dialogs[0].cleanup();
 });
