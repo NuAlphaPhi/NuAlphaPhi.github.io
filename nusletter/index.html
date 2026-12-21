@@ -8,7 +8,38 @@
   <meta property="og:title" content="NU’S LETTER 2025–2026">
   <meta property="og:description" content="Read the annual Nu Alpha Phi newsletter. Sign in with your 985 account or request access.">
   <meta property="og:image" content="https://nualphaphi.com/android-chrome-512x512.png">
-  <script>location.replace("/portal/announcements/?issue=nus-letter-2025-2026");</script>
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="/android-chrome-192x192.png">
+  <link rel="stylesheet" href="/nusletter/reader.css?v=1">
 </head>
-<body><a href="/portal/announcements/?issue=nus-letter-2025-2026">Read NU’S LETTER 2025–2026 in the brotherhood portal</a></body>
-</html>
+<body>
+<header>
+  <a class="back" href="/portal/announcements/" aria-label="Back to announcements" title="Back to announcements"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></a>
+  <div class="brand"><strong>NU’S LETTER</strong><span id="edition">Nu Alpha Phi</span></div>
+  <div class="tools" hidden id="tools">
+    <button id="menu" title="Contents" aria-label="Contents" aria-controls="contents" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM10 5v14"/></svg></button>
+    <div class="group">
+      <button id="prev" aria-label="Previous page"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+      <form id="jump"><input id="page" aria-label="Page number" inputmode="numeric" maxlength="4" value="1"><span id="total"></span></form>
+      <button id="next" aria-label="Next page"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+    </div>
+    <div class="group">
+      <button id="out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <button id="fit" title="Switch between fit width and fit page">Fit page</button>
+      <button id="in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14"/></svg></button>
+    </div>
+  </div>
+  <button id="save" hidden title="Download PDF" aria-label="Download PDF"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Download</span></button>
+  <div id="progress"></div>
+</header>
+<div id="layout">
+  <nav id="contents" aria-label="Issue contents" hidden></nav>
+  <main tabindex="0" aria-label="Newsletter pages" id="reader"><div id="pages"></div></main>
+</div>
+<div id="notice" role="status"><div class="mark">ΝΑΦ</div><p id="message">Opening the issue…</p><progress id="loading"></progress><button hidden id="retry">Try again</button></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="/js/firebase-config.js"></script>
+<script type="module" src="/nusletter/reader.js?v=1"></script>
+</body></html>

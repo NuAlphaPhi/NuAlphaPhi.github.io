@@ -12,5 +12,3 @@
 .nu-archive strong { overflow-wrap:anywhere; }
 .nu-publish label { display:grid; gap:6px; }
 .nu-publish input,.nu-publish textarea { padding:10px; color:inherit; background:transparent; border:1px solid #8888; border-radius:10px; width:100%; min-width:0; }
-.p985.nu-reader-dialog { width:min(1100px,98vw); max-width:98vw; max-height:98dvh; }
-.nu-reader iframe { display:block; width:100%; height:74dvh; margin-top:10px; border:none; }

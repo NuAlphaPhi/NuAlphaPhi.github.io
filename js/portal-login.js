@@ -10,11 +10,12 @@
   }
   function destination(){
     let next=new URLSearchParams(location.search).get('next');
+    if (/^\/nusletter\/(?:\?issue=nus-letter-[a-z0-9-]{1,80})?$/.test(next)) return next;
     if(next)next=next.replace(/^\/portal-home(?:\.html)?(?=\/|[?#]|$)/,'/portal');
     return next&&/^\/portal(?:\/(?!login(?:[/?#]|$))[a-z-]+(?:\/[A-Za-z0-9_-]+)?)?\/?(?:[?#].*)?$/.test(next)?next:'/portal';
   }
   var toggleBtns = document.querySelectorAll(".portal-auth__toggle-btn");
-  const newsletterLink = window.location?.search && /^\/portal\/announcements\/?\?issue=nus-letter-[a-z0-9-]{1,80}$/.test(
+  const newsletterLink = window.location?.search && /^(?:\/portal\/announcements\/?\?issue=nus-letter-[a-z0-9-]{1,80}|\/nusletter\/(?:\?issue=nus-letter-[a-z0-9-]{1,80})?)$/.test(
     new URLSearchParams(window.location?.search).get("next") || ""
   );
   if (newsletterLink) {

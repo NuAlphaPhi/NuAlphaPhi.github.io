@@ -11,36 +11,12 @@
     receipt(issue).set({readAt: P.stamp()}).catch(() => P.toast("Saved on this device. Reconnect to sync."));
     if (current?.id === issue.id) popup?.close();
   }
-  async function read(issue) {
-    const box = P.el("div", "nu-reader"), status = P.el("p", "", "Opening PDF…");
-    box.append(status);
-    const dialog = P.dialog(issue.issueTitle, box), controller = new AbortController();
-    dialog.classList.add("nu-reader-dialog");
-    let url;
-    dialog.cleanup = () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
-    try {
-      const user = auth.currentUser;
-      if (user?.uid !== P.uid) throw Error();
-      const response = await fetch("https://firebasestorage.googleapis.com/v0/b/" +
-        firebase.app().options.storageBucket + "/o/" + encodeURIComponent(path(issue)) + "?alt=media",
-        {headers:{Authorization:"Firebase " + await user.getIdToken()},signal:controller.signal});
-      if (!response.ok) throw Error();
-      const blob = await response.blob();
-      if (await blob.slice(0,5).text() !== "%PDF-" || !dialog.open || auth.currentUser?.uid !== user.uid) throw Error();
-      url = URL.createObjectURL(blob);
-      const link = P.el("a","p-btn","Open in new tab");
-      link.href = url; link.target = "_blank"; link.rel = "noopener";
-      link.onclick = () => remember(issue);
-      const frame = P.el("iframe");
-      frame.title = issue.issueTitle;
-      frame.onload = () => { if (dialog.open && frame.src === url && navigator.pdfViewerEnabled !== false) remember(issue); };
-      frame.src = url;
-      box.replaceChildren(link,frame);
-    } catch {
-      if (dialog.open) status.textContent = "Couldn’t load the PDF. Check your connection and try again.";
-    }
+  function read(issue, replace = false) {
+    const url = issue.id === "nus-letter-2025-2026" ? "/nusletter/" : "/nusletter/?issue=" + encodeURIComponent(issue.id);
+    if (replace) window.location.replace(url);
+    else window.location.assign(url);
   }
-  P.issueButton = issue => P.button("Open PDF", () => read(issue), "p-btn nu-open");
+  P.issueButton = issue => P.button("Read issue", () => read(issue), "p-btn nu-open");
   P.isIssue = valid;
   async function prompt(issue) {
     const session = key(issue) + "." + auth.currentUser?.metadata?.lastSignInTime;
@@ -109,7 +85,7 @@
         if (target && !opened) {
           opened = true;
           archive.open = true;
-          read(target);
+          read(target, true);
         }
       } else if (current) prompt(current);
       P.mergeIssues(issues);
