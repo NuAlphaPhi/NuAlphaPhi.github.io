@@ -1,0 +1,16 @@
+.p985.nu-popup { width:min(460px,94vw); padding:22px; color:#fff9f4; background:linear-gradient(155deg,#681c32,#2b0a16); border:1px solid #ffffff30; border-radius:24px; }
+.nu-popup::backdrop { background:#0b0409aa; backdrop-filter:blur(6px); }
+.nu-issue,.nu-publish,.nu-archive { display:grid; gap:12px; }
+.nu-issue { padding:20px 8px 8px; text-align:center; }
+.nu-issue strong { color:#f1baca; font-size:11px; letter-spacing:.16em; }
+.nu-issue h2 { font: bold 38px/1.12 Georgia,serif; margin:6px 0; overflow-wrap:anywhere; }
+.nu-issue p { margin:0 0 12px; line-height:1.55; white-space:pre-line; overflow-wrap:anywhere; }
+.p985 .nu-open { background:#842540; color:white; padding:12px 22px; border-radius:24px; font-weight:700; }
+.nu-popup .p-btn { color:inherit; background:transparent; border-color:#fff4; }
+.nu-popup .nu-open { background:#fff8ef; color:#501125; }
+.nu-archive summary { cursor:pointer; font-weight:700; padding:8px 0; }
+.nu-archive strong { overflow-wrap:anywhere; }
+.nu-publish label { display:grid; gap:6px; }
+.nu-publish input,.nu-publish textarea { padding:10px; color:inherit; background:transparent; border:1px solid #8888; border-radius:10px; width:100%; min-width:0; }
+.p985.nu-reader-dialog { width:min(1100px,98vw); max-width:98vw; max-height:98dvh; }
+.nu-reader iframe { display:block; width:100%; height:74dvh; margin-top:10px; border:none; }

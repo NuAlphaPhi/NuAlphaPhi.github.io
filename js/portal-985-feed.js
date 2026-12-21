@@ -14,8 +14,9 @@
       button.classList.toggle("is-complete", !feedLoading && !feedHasMore);
     });
   }
-  let latestPosts=[],pinnedPosts=[];
-  function mergePosts(){P.posts=[...new Map([...latestPosts,...pinnedPosts].map(p=>[p.id,p])).values()];render();}
+  let latestPosts=[],pinnedPosts=[],issues=[];
+  P.mergeIssues = rows => { issues = rows; mergePosts(); };
+  function mergePosts(){P.posts=[...new Map([...latestPosts,...pinnedPosts,...issues].map(p=>[p.id,p])).values()];render();}
   function feedBadges() {
     if(!P.uid)return;
     for(const tab of ["home","announcements"]){
@@ -182,6 +183,7 @@
     if (post.pinned) meta.append(P.el("span", "p-post-pinned", "Pinned"));
     c.append(author, meta);
     const body = P.text(post.body, post);
+    if (P.isIssue(post)) c.append(P.el("h3","",post.issueTitle));
     c.append(body);
     if (!detail) {
       body.classList.add("p-post-preview");
@@ -191,6 +193,7 @@
       c.append(more);
       measurePreviews();
     }
+    if (P.isIssue(post)) c.append(P.issueButton(post));
     if (post.photoPath) {
       const img = P.image(post.photoPath);
       img.onclick = () => P.expand(post.photoPath);
@@ -675,6 +678,7 @@
       } else {
         const holder = P.el("div");
         r.append(holder);
+        P.issueArchive(holder);
         holder.append(composer("announcement"));
         const requests = P.el("div", "p-announcement-requests");
         r.append(requests);
