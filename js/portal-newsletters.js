@@ -11,10 +11,8 @@
     receipt(issue).set({readAt: P.stamp()}).catch(() => P.toast("Saved on this device. Reconnect to sync."));
     if (current?.id === issue.id) popup?.close();
   }
-  function read(issue, replace = false) {
-    const url = issue.id === "nus-letter-2025-2026" ? "/nusletter/" : "/nusletter/?issue=" + encodeURIComponent(issue.id);
-    if (replace) window.location.replace(url);
-    else window.location.assign(url);
+  function read(issue) {
+    window.location.assign("/nusletter/?issue=" + encodeURIComponent(issue.id));
   }
   P.issueButton = issue => P.button("Read issue", () => read(issue), "p-btn nu-open");
   P.isIssue = valid;
@@ -85,7 +83,8 @@
         if (target && !opened) {
           opened = true;
           archive.open = true;
-          read(target, true);
+          // Cached newsletter pages can redirect here. Never bounce back automatically.
+          window.history?.replaceState(window.history.state, "", "/portal/announcements/");
         }
       } else if (current) prompt(current);
       P.mergeIssues(issues);

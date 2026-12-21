@@ -38,17 +38,17 @@ test("opening from the prompt or archive navigates without marking a read",async
   const {dialogs,document,marks,navigations}=setup();await wait();
   dialogs[0].querySelector("button").click();
   document.querySelector("details button").click();
-  assert.deepEqual(navigations,["/nusletter/","/nusletter/"]);
+  assert.deepEqual(navigations,Array(2).fill("/nusletter/?issue="+issue.id));
   assert.equal(marks.length,0);
   assert.equal(dialogs.length,1);
 });
-test("old links redirect to the correct issue only once",async()=>{
-  const {dialogs,P,navigations}=setup({read:true,search:"?issue="+issue.id});
+test("old links expand releases without redirecting back to cached pages",async()=>{
+  const {document,dialogs,P,navigations}=setup({read:true,search:"?issue="+issue.id});
   await wait();
   P.feed([issue,{...issue,id:"nus-letter-new",createdAt:3}]);await wait();
-  assert.deepEqual(navigations,["/nusletter/"]);
+  assert.deepEqual(navigations,[]);
   assert.equal(dialogs.length,0);
-  const future=setup({read:true,search:"?issue=nus-letter-new"});
-  future.P.feed([{...issue,id:"nus-letter-new"}]);
-  assert.deepEqual(future.navigations,["/nusletter/?issue=nus-letter-new"]);
+  assert.equal(document.querySelector("details").open,true);
+  document.querySelector("details button").click();
+  assert.deepEqual(navigations,["/nusletter/?issue=nus-letter-new"]);
 });

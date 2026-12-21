@@ -239,7 +239,7 @@ async function openIssue(user){
 function signIn(){
   pages.replaceChildren();
   loading?.destroy();
-  location.replace("/portal/login/?next="+encodeURIComponent("/nusletter/"+(id===standard?"":"?issue="+id)));
+  location.replace("/portal/login/?next="+encodeURIComponent("/nusletter/?issue="+id));
 }
 window.addEventListener("pageshow",e=>{if(e.persisted)location.reload()});
 if(!/^nus-letter-[a-z0-9-]{1,80}$/.test(id))fail("Invalid newsletter link.");
