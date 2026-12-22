@@ -191,16 +191,26 @@
   };
   P.root = (tab) => document.getElementById("p985-" + tab);
   P.go = (tab) => window.napSetTab(tab);
+  // Local diagnostics only. Count delivered changes, not billable reads.
+  // Group by feature, never by member, document ID or contents.
+  const deliveries = new Map();
+  P.readDiagnostics = () => Object.fromEntries(deliveries);
   P.watch = (query, fn, root) => {
     const off = query.onSnapshot(
-      (s) =>
+      (s) => {
+        if (s.metadata?.fromCache === false && !s.metadata.hasPendingWrites) {
+          const feature = root?.id?.startsWith("p985-") ? root.id.slice(5) : "shared";
+          const changes = s.docs ? s.docChanges().length : 1;
+          deliveries.set(feature, (deliveries.get(feature) || 0) + changes);
+        }
         fn(
           s.docs
             ? s.docs.map((d) => ({ ...d.data(), id: d.id }))
             : s.exists
               ? { ...s.data(), id: s.id }
               : null,
-        ),
+        );
+      },
       (e) => P.error(root || P.root("home"), e),
     );
     P.listeners.push(off);
@@ -535,6 +545,7 @@
     if (!u) {
       P.listeners.forEach((fn) => fn());
       P.listeners = [];
+      deliveries.clear();
       P.posts = [];
       P.brothers = [];
       document

@@ -43,11 +43,14 @@
     hideSearch.input.oninput=drawHidden;
     const savePrivacy=P.button('Save location privacy',async()=>{if(!privacyReady)return;savePrivacy.disabled=true;privacyMessage.textContent='Saving…';try{
       await P.call('locationSharingSettings',{action:'save',enabled:enabled.input.checked,audience:audience.input.value,hiddenUIDs:[...hiddenUIDs]});
-      rows=[];draw();await refreshLocations();privacyMessage.textContent='Location privacy saved.';document.dispatchEvent(new Event('p985:privacy'));
+      rows=[];draw();privacyMessage.textContent='Location privacy saved.';document.dispatchEvent(new Event('p985:privacy'));
     }catch(e){privacyMessage.textContent=e.message;}finally{savePrivacy.disabled=false;}});savePrivacy.disabled=true;
     privacy.append(enabled.wrap,P.el('p','p-muted','Off by default. Turn sharing on here, then open 985 with location permission to update your approximate city or neighborhood—not your precise location. Your approximate area refreshes each time you open or return to the app; never in the background. Turning it off removes your saved area.'),audience.wrap,hideSearch.wrap,hiddenList,P.el('p','p-muted','Blocked brothers cannot see your area, and you cannot see theirs. Existing profile privacy restrictions also apply.'),savePrivacy,privacyMessage);
     root.append(privacy);
-    P.call('locationSharingSettings',{action:'read'}).then(d=>{enabled.input.checked=d.enabled===true;audience.input.value=d.audience||'all';hiddenUIDs=new Set(d.hiddenUIDs||[]);privacyReady=true;savePrivacy.disabled=false;drawHidden();}).catch(e=>{privacyMessage.textContent=e.message;});
+    privacy.addEventListener('toggle', () => {
+      if (!privacy.open || privacyReady) return;
+      P.call('locationSharingSettings',{action:'read'}).then(d=>{enabled.input.checked=d.enabled===true;audience.input.value=d.audience||'all';hiddenUIDs=new Set(d.hiddenUIDs||[]);privacyReady=true;savePrivacy.disabled=false;drawHidden();}).catch(e=>{privacyMessage.textContent=e.message;});
+    });
     document.addEventListener('p985:people',drawHidden);
     layout.append(canvas, side);
     root.append(
@@ -60,11 +63,11 @@
     );
     const controls = P.row(
       P.button("World view", () => {
-        refreshLocations();ensure();
+        ensure();
         map?.setView([20, 0], 1);
       }),
       P.button("Fit brothers", () => {
-        refreshLocations();ensure();
+        ensure();
         const points = rows
           .filter(matches)
           .map((r) => [r.latitudeCell / 50, r.longitudeCell / 50]);
@@ -103,7 +106,7 @@
         );
         card.append(
           P.button("Show area", () => {
-            refreshLocations();ensure();
+            ensure();
             map.setView([r.latitudeCell / 50, r.longitudeCell / 50], 11);
           }),
         );
@@ -179,20 +182,43 @@
       filter = search.input.value;
       draw();
     };
-    let loadingLocations=false;
-    async function refreshLocations(){if(loadingLocations)return;loadingLocations=true;try{rows=(await P.call('visibleBrotherLocations',{})).rows;draw();}catch(e){rows=[];draw();}finally{loadingLocations=false;}}
-    refreshLocations();
-    document.addEventListener('p985:privacy',refreshLocations);
-    document.addEventListener("nap:tab-changed", (e) => {
-      if (e.detail.tab === "globe") {
-        refreshLocations();ensure();
-        setTimeout(() => map?.invalidateSize(), 100);
-        draw();
+    let revision = 0, timer;
+    const visible = () => window.napCurrentTab === 'globe' && !document.hidden && !!P.uid;
+    function clearAreas() {
+      ++revision;
+      clearTimeout(timer);
+      rows = [];
+      draw();
+    }
+    async function refreshLocations() {
+      if (!visible()) return;
+      clearTimeout(timer);
+      const request = ++revision;
+      try {
+        const response = await P.call('visibleBrotherLocations', {});
+        if (request === revision && visible()) rows = response.rows;
+      } catch {
+        if (request === revision) rows = [];
+      } finally {
+        if (request === revision && visible()) {
+          draw();
+          timer = setTimeout(refreshLocations, 15000);
+        }
       }
-    });
+    }
+    function reset() {
+      clearAreas();
+      if (!visible()) return;
+      ensure();
+      setTimeout(() => map?.invalidateSize(), 100);
+      refreshLocations();
+    }
+    for (const event of ['nap:tab-changed','visibilitychange','p985:privacy','p985:blocks']) {
+      document.addEventListener(event, reset);
+      P.listeners.push(() => document.removeEventListener(event, reset));
+    }
+    P.listeners.push(clearAreas);
     document.addEventListener("p985:people", draw);
-    document.addEventListener("p985:blocks", refreshLocations);
-    setInterval(()=>{if(window.napCurrentTab==='globe'&&!document.hidden)refreshLocations();else {rows=[];draw();}},15000);
-    if (window.napCurrentTab === "globe") ensure();
+    reset();
   });
 })();

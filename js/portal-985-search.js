@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const P = P985;
-  let albums = [], roster = [], fullPosts = [], dialog, resultRoot, input;
+  let albums = [], fullPosts = [], dialog, resultRoot, input;
   let loaded = false, generation = 0;
   const key = () => '985.search.' + P.uid;
   function history() { try { return JSON.parse(localStorage.getItem(key()) || '[]'); } catch (_) { return []; } }
@@ -13,7 +13,7 @@
       ...(fullPosts.length ? fullPosts : P.posts).filter(p=>!P.blocks.has(p.authorUid)).map(p=>({group:'Posts',title:p.body || 'Photo or poll',detail:P.name(P.person(p.authorUid)),open:()=>P.openPost(p.id)})),
       ...(P.events || []).map(e=>({group:'Events',title:e.title,detail:e.location || '',open:()=>P.openEvent(e.id)})),
       ...albums.map(a=>({group:'Albums',title:a.title,detail:a.description || '',open:()=>window.napOpenAlbum(a.id)})),
-      ...roster.map(r=>({group:'Roster',title:r.pledgeName || r.fullName || r.realName || r.name || 'Roster entry',detail:[r.fullName,r.realName,(P.rosterData?.classes||[]).find(c=>c.id===r.classID)?.chapter,(P.rosterData?.classes||[]).find(c=>c.id===r.classID)?.pledgeClass,r.chapter,r.pledgeClass,r.className].filter(Boolean).join(' · '),open:()=>{P.go('roster'); const field=P.root('roster')?.querySelector('input[type="search"],input'); if(field){field.value=r.pledgeName || r.realName || '';field.dispatchEvent(new Event('input'));}}}))
+      ...(P.rosterData?.people || []).map(r=>({group:'Roster',title:r.pledgeName || r.fullName || r.realName || r.name || 'Roster entry',detail:[r.fullName,r.realName,(P.rosterData?.classes||[]).find(c=>c.id===r.classID)?.chapter,(P.rosterData?.classes||[]).find(c=>c.id===r.classID)?.pledgeClass,r.chapter,r.pledgeClass,r.className].filter(Boolean).join(' · '),open:()=>{P.go('roster'); const field=P.root('roster')?.querySelector('input[type="search"],input'); if(field){field.value=r.pledgeName || r.realName || '';field.dispatchEvent(new Event('input'));}}}))
     ];
   }
   function draw() {
@@ -22,6 +22,7 @@
     const q=input.value.trim().toLowerCase();
     if(!q){
       let recent=[];try{recent=JSON.parse(localStorage.getItem(key()+'.items')||'[]');}catch(_){}
+      if(recent.some(r=>r.group==="Roster")) P.ensureRoster(false);
       const available=records();
       if(recent.length)resultRoot.append(P.el('h3','','Recently opened'));
       recent.forEach(item=>{const r=available.find(r=>r.group===item.group&&r.title===item.title&&r.detail===item.detail);if(r)resultRoot.append(P.button(r.group+' · '+r.title.slice(0,80),()=>{dialog.close();r.open();},'p-search-result'));});
@@ -31,6 +32,7 @@
       if(history().length)resultRoot.append(P.button('Clear history',()=>{localStorage.removeItem(key());draw();}));
       return;
     }
+    P.ensureRoster(false);
     const matches=records().filter(r=>(r.title+' '+r.detail).toLowerCase().includes(q));
     for(const group of ['Brothers','Posts','Events','Albums','Roster']) {
       const rows=matches.filter(r=>r.group===group);if(!rows.length)continue;
@@ -40,7 +42,7 @@
         b.append(P.el('strong','',r.title.slice(0,160)),P.el('small','p-muted',r.detail));resultRoot.append(b);
       });
     }
-    if(!matches.length)resultRoot.append(P.empty(loaded?'No matches. Try a name, chapter, or different phrase.':'Searching…'));
+    if(!matches.length)resultRoot.append(P.empty(loaded && P.rosterData?.peopleLoaded?'No matches. Try a name, chapter, or different phrase.':'Searching…'));
   }
   P.search = () => {
     if(dialog?.open){input.focus();return;}
@@ -51,8 +53,8 @@
     input.oninput=draw;draw();input.focus();
     const run=++generation;
     if(!loaded)Promise.all([
-      db.collection('galleryAlbums').get(),db.collection('masterRoster').get(),db.collection('forumPosts').get()
-    ]).then(([a,r,p])=>{if(run!==generation)return;const map=s=>s.docs.map(d=>({...d.data(),id:d.id}));albums=map(a);roster=map(r);fullPosts=map(p);loaded=true;draw();}).catch(e=>P.error(box,e));
+      db.collection('galleryAlbums').get(),P.feedComplete ? null : db.collection('forumPosts').get()
+    ]).then(([a,p])=>{if(run!==generation)return;const map=s=>s.docs.map(d=>({...d.data(),id:d.id}));albums=map(a);fullPosts=p?map(p):[];loaded=true;draw();}).catch(e=>P.error(box,e));
     dialog.cleanup=()=>{loaded=false;};
   };
   P.searchButton=()=>{
@@ -65,4 +67,5 @@
   };
   document.addEventListener('keydown',e=>{if(P.uid&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();P.search();}});
   document.addEventListener('p985:blocks',draw);
+  document.addEventListener('p985:roster',draw);
 })();

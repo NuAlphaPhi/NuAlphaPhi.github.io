@@ -2,7 +2,7 @@
   "use strict";
   const P = P985;
   let stats = {},
-    limit = 50,
+    limit = 20,
     off,
     sort = "latest", feedMode = "all";
   const feedSeen = {}, feedReadPending = {}, moreControls = {};
@@ -710,7 +710,7 @@
       lists[kind] = P.el("div");
       moreControls[kind] = P.button("Loading posts…", () => {
         if(feedLoading || !feedHasMore) return;
-        limit += 50;
+        limit += 20;
         subscribe();
       }, "p-feed-more");
       r.append(lists[kind], moreControls[kind]);
@@ -870,6 +870,7 @@
   document.addEventListener("p985:events", updates);
   document.addEventListener("p985:people", updates);
   function subscribe() {
+    P.feedComplete = false;
     feedLoading = true; updateMore();
     off?.();
     off = P.watch(
@@ -877,6 +878,7 @@
       (rows) => {
         feedLoading = false; feedHasMore = rows.length >= limit; updateMore();
         latestPosts = rows;
+        P.feedComplete = !feedHasMore;
         mergePosts();
       },
     );

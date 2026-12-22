@@ -142,11 +142,13 @@
       : "";
   }
   function render() {
+    if (!basicStarted) return;
     const previous=P.rosterData;
     if(!previous || previous.classes!==classes || previous.people!==people || previous.tree!==tree || previous.links!==links || previous.accountLinks!==accountLinks){
-      P.rosterData={classes,people,tree,links,accountLinks};
+      P.rosterData={classes,people,tree,links,accountLinks,treeLoaded:loadedSources.has("tree"),peopleLoaded:loadedSources.has("people")};
       document.dispatchEvent(new Event('p985:roster'));
     }
+    if (window.napCurrentTab !== "roster") return;
     const root = P.root("roster");
     root.replaceChildren(
       P.header(
@@ -603,34 +605,56 @@
     });
     const d = P.dialog("Compare records", box);
   }
-  P.ready(() => {
+  // Search needs only people and classes. Other tools join these same listeners.
+  let basicStarted = false, fullStarted = false;
+  P.ensureRoster = (full = true) => {
+    if (!P.uid) return;
+    if (!basicStarted) {
+      basicStarted = true;
+      P.watch(
+        db.collection("masterRosterClasses"),
+        (r) => {
+          loadedSources.add("classes"); classes = r;
+          render();
+        },
+        P.root("roster"),
+      );
+      P.watch(
+        db.collection("masterRoster"),
+        (r) => {
+          loadedSources.add("people"); people = r.map((p,i)=>({...p,_initialOrder:i})).sort((a,b)=>(a.sortOrder??a._initialOrder)-(b.sortOrder??b._initialOrder));
+          render();
+        },
+        P.root("roster"),
+      );
+    }
+    if (!full || fullStarted) return;
+    fullStarted = true;
     P.watch(db.collection('rosterAccountLinks'),rows=>{accountLinks=Object.fromEntries(rows.map(r=>[r.id,r]));render();},P.root('roster'));
     P.watch(db.collection("rosterTreeLinks"), rows => { loadedSources.add("links"); links = Object.fromEntries(rows.map(r => [r.id,r])); render(); }, P.root("roster"));
-    P.watch(
-      db.collection("masterRosterClasses"),
-      (r) => {
-        loadedSources.add("classes"); classes = r;
-        render();
-      },
-      P.root("roster"),
-    );
-    P.watch(
-      db.collection("masterRoster"),
-      (r) => {
-        loadedSources.add("people"); people = r.map((p,i)=>({...p,_initialOrder:i})).sort((a,b)=>(a.sortOrder??a._initialOrder)-(b.sortOrder??b._initialOrder));
-        render();
-      },
-      P.root("roster"),
-    );
     P.watch(
       db.collection("familyTree"),
       (r) => {
         loadedSources.add("tree"); tree = r;
         render();
       },
-      P.root("roster"),
+      window.napCurrentTab === "family-tree" ? document.getElementById("panel-family-tree") : P.root("roster"),
     );
+  };
+  const needsRoster = tab => {
+    if (tab === "roster" && basicStarted) render();
+    if (["profile","myprofile","roster","family-tree","leadership","chapter"].includes(tab)) P.ensureRoster();
+  };
+  P.ready(() => {
+    needsRoster(window.napCurrentTab);
+    P.listeners.push(() => {
+      basicStarted = fullStarted = false;
+      loadedSources.clear();
+      people = []; classes = []; tree = []; links = {}; accountLinks = {};
+      P.rosterData = null;
+    });
   });
+  document.addEventListener("nap:tab-changed", e => needsRoster(e.detail.tab));
   document.addEventListener("p985:access",()=>{if(P.uid)render();});
   document.addEventListener("p985:people", () => {
     if (P.uid) render();

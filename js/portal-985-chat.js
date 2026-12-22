@@ -13,6 +13,7 @@
     channelPreferences = {},
     reads = {},
     items = [];
+  let loadActivity, historyStarted = false, moreActivity = true;
   const panes = {};
   let conversationsLoaded = false;
   const channelStreams = new Map(), channelUnread = {};
@@ -830,18 +831,46 @@
       syncChannelUnread();
       lists();
     });
-    P.watch(
-      db
-        .collection("activity/" + P.uid + "/items")
-        .orderBy("createdAt", "desc")
-        .limit(150),
-      (rows) => {
-        items = rows;
-        P.activity=rows;document.dispatchEvent(new Event("p985:activity"));
-        lists();
-        notifications();
-      },
-    );
+    // Subscribe only to unread activity. Fetch history when the bell opens.
+    const activity = db.collection("activity/" + P.uid + "/items");
+    const history = new Map();
+    let unread = [], cursor, paging = false, alive = true;
+    function mergeActivity() {
+      const merged = new Map(history);
+      for (const row of unread) merged.set(row.id, row);
+      items = [...merged.values()].sort((a,b)=>P.date(b.createdAt)-P.date(a.createdAt));
+      P.activity = items;
+      document.dispatchEvent(new Event("p985:activity"));
+      lists();
+      notifications();
+    }
+    P.watch(activity.where("read","==",false), rows => {
+      if (!alive) return;
+      const remaining = new Set(rows.map(row=>row.id));
+      for (const row of unread) {
+        if (!remaining.has(row.id)) history.set(row.id,{...row,read:true});
+      }
+      unread = rows;
+      mergeActivity();
+    });
+    loadActivity = async () => {
+      if (paging || !moreActivity || !alive) return;
+      paging = true;
+      try {
+        let query = activity.orderBy("createdAt","desc").limit(30);
+        if (cursor) query = query.startAfter(cursor);
+        const page = await query.get({source:"server"});
+        if (!alive) return;
+        for (const doc of page.docs) history.set(doc.id,{...doc.data(),id:doc.id,read:true});
+        cursor = page.docs.at(-1);
+        moreActivity = page.size === 30;
+        historyStarted = true;
+        mergeActivity();
+      } catch(error) {
+        if (alive) P.error(document.getElementById("notificationList"),error);
+      } finally { paging = false; }
+    };
+    P.listeners.push(()=>{alive=false;history.clear();items=[];P.activity=[];historyStarted=false;moreActivity=true;loadActivity=null;});
     P.listeners.push(()=>{for(const stream of channelStreams.values())stream.off();channelStreams.clear();for(const id of Object.keys(channelUnread))delete channelUnread[id];});
     syncChannelUnread();lists();restoreChannel();
   });
@@ -903,6 +932,8 @@
       b.append(dot,copy);list.append(b);
     });
     if (!visible.length) list.append(P.empty("You’re all caught up."));
+    if (moreActivity && notificationFilter !== "unread")
+      list.append(P.button("Load earlier activity",()=>loadActivity?.(),"p-btn"));
   }
   function closeNotifications(restoreFocus=false) {
     document.getElementById('notificationDropdown').hidden=true;
@@ -917,7 +948,7 @@
   notificationBell.onclick=()=>{
     const opening=notificationPanel.hidden;
     notificationPanel.hidden=!opening;notificationBell.setAttribute('aria-expanded',String(opening));
-    if(opening)notifications();
+    if(opening){ notifications(); if(!historyStarted)loadActivity?.(); }
   };
   document.addEventListener('pointerdown',event=>{
     if(!notificationPanel.hidden && !notificationPanel.contains(event.target) && !notificationBell.contains(event.target))closeNotifications();

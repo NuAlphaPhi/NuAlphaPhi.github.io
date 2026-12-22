@@ -250,3 +250,35 @@ test('linked discrepancies only flag name differences and missing records',async
  assert.match(root.textContent,/Linked roster entry is missing/);
  assert.deepEqual([...root.querySelectorAll('tr:not(:first-child) th')].map(x=>x.textContent),['Full name','Pledge name']);
 });
+
+test('home, events and messages skip roster downloads, and search shares listeners with roster tools',()=>{
+ const c=setup(), P=c.P985, reads=[];
+ c.window.napCurrentTab='home';
+ c.db.collection=name=>name;
+ P.uid='member';
+ P.watch=(name,fn)=>{reads.push(name);fn([]);};
+ vm.runInContext(fs.readFileSync('js/portal-985-roster.js','utf8'),c);
+ const visit=tab=>{
+   c.window.napCurrentTab=tab;
+   c.document.dispatchEvent(new c.CustomEvent('nap:tab-changed',{detail:{tab}}));
+ };
+ visit('home');visit('events');visit('messages');
+ assert.deepEqual(reads,[]);
+ P.ensureRoster(false);P.ensureRoster(false);
+ assert.deepEqual(reads,['masterRosterClasses','masterRoster']);
+ visit('profile');visit('family-tree');visit('leadership');
+ assert.deepEqual(reads,['masterRosterClasses','masterRoster','rosterAccountLinks','rosterTreeLinks','familyTree']);
+ for(const off of P.listeners)off();
+ assert.equal(P.rosterData,null);
+});
+
+test('read diagnostics ignore cached snapshots and pending writes',()=>{
+ const c=setup(),P=c.P985;
+ let receive;
+ P.watch({onSnapshot(callback){receive=callback;return ()=>{};}},()=>{},P.root('roster'));
+ const sample=(fromCache,hasPendingWrites)=>receive({metadata:{fromCache,hasPendingWrites},docs:[],docChanges:()=>[{},{}]});
+ sample(true,false);sample(false,true);
+ assert.equal(P.readDiagnostics().roster,undefined);
+ sample(false,false);sample(false,false);
+ assert.equal(P.readDiagnostics().roster,4);
+});

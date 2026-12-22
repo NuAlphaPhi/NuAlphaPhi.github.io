@@ -1,7 +1,7 @@
 (function () {
   "use strict";
   const P = P985;
-  document.addEventListener("p985:roster",()=>{ if(["Roster discrepancies","Statistics","Leadership"].includes(section) && P.me.isAdmin) render(); });
+  document.addEventListener("p985:roster",()=>{ if(["Roster discrepancies","Statistics","Leadership","Newly Crossed","Class leadership requests","Alumni advisors"].includes(section) && P.me.isAdmin) render(); });
   document.addEventListener("p985:platform-usage",()=>{if(section==="Statistics"&&P.me.isAdmin)render();});
   let accounts = [], sessions = [], presenceError = false;
   let reports = [];
@@ -56,7 +56,21 @@
     window.napSetTab("admin", "admin", window.NAP_ROUTES.options("admin","applications"));
     render();
   };
+  let stopSessions;
   function render() {
+    const viewingStats = P.me.isAdmin && window.napCurrentTab === "admin" && section === "Statistics";
+    if (!viewingStats && stopSessions) {
+      stopSessions(); stopSessions = null; sessions = [];
+    } else if (viewingStats && !stopSessions) {
+      stopSessions = db.collection("portalSessions").onSnapshot(snapshot=>{
+        sessions=snapshot.docs.map(d=>d.data()); presenceError=false; render();
+      },()=>{sessions=[];presenceError=true;render();});
+      P.loadPlatformUsage();
+    }
+    document.getElementById("adminNavBtn").hidden = !P.me.isAdmin;
+    if (window.napCurrentTab !== "admin") return;
+    if (P.me.isAdmin &&
+        ["Roster discrepancies","Statistics","Leadership","Newly Crossed","Class leadership requests","Alumni advisors"].includes(section)) P.ensureRoster?.();
     // Keep open pickers, search and in-flight requests alive across unrelated snapshots.
     const pendingCounts={'Applications':apps.filter(a=>['pending','hold'].includes(a.status)).length,'Content reports':reports.filter(r=>r.status==='open').length,'Events':(P.events||[]).filter(e=>e.status==='pending').length,'Announcements':announcementRequests.filter(r=>r.status==='pending').length};
     const active = P.root("admin")?.querySelector(".p-admin-content");
@@ -81,7 +95,6 @@
     const president = Object.keys(slots).some(
       (k) => k.startsWith("president-") && slots[k] === P.uid,
     );
-    document.getElementById("adminNavBtn").hidden = !P.me.isAdmin;
     if (!P.me.isAdmin) {
       root.append(P.empty("Administrator access is required."));
       return;
@@ -526,12 +539,14 @@
   }
   P.reviewReports = () => {section = "Content reports"; render(); P.go("admin");};
   P.reviewAnnouncements = () => {section = "Announcements"; render(); P.go("admin");};
+  let subscribed = false;
   function setup() {
+    const needed = !!P.me.isAdmin && window.napCurrentTab === "admin";
+    if (needed === subscribed) { render(); return; }
+    subscribed = needed;
     offs.forEach((f) => f());
     offs = [];
-    if (P.me.isAdmin) {
-      P.loadPlatformUsage();
-      offs.push(db.collection("portalSessions").onSnapshot(snapshot=>{sessions=snapshot.docs.map(d=>d.data());presenceError=false;if(section==="Statistics")render();},()=>{sessions=[];presenceError=true;if(section==="Statistics")render();}));
+    if (needed) {
       offs.push(
         P.watch(db.collection("users"), rows => {accounts = rows; render();}, P.root("admin")),
         P.watch(db.collection("contentReports"), rows => {reports = rows; render();}, P.root("admin")),
@@ -566,6 +581,7 @@
     render();
   }
   P.ready(() => {
+    P.listeners.push(()=>stopSessions?.());
     const clock=setInterval(()=>{if(P.me.isAdmin&&section==="Statistics")render();},30000);P.listeners.push(()=>clearInterval(clock));
     P.watch(
       db.doc("organization/leadership"),
@@ -585,6 +601,7 @@
     );
     setup();
   });
+  document.addEventListener("nap:tab-changed", () => { if (P.uid) setup(); });
   document.addEventListener("p985:access", () => {
     if (P.uid) setup();
   });

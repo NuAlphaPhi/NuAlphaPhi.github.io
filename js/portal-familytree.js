@@ -35,7 +35,6 @@
 
   var currentUid = null;
   var allMembers = [];
-  var started = false;
   var hasFitOnce = false;
   var lastPositions = {};
 
@@ -137,30 +136,19 @@
     '<g id="familytreeNodes"></g>' +
     "</g>";
 
+  // The roster module owns the tree listener. Reuse its session snapshot.
   window.napOnAuthReady(function (detail) {
     currentUid = detail.uid;
-    if (!started) {
-      started = true;
-      startListener();
-    }
+    syncTree();
   });
-
-  function startListener() {
-    db.collection("familyTree").onSnapshot(
-      function (snap) {
-        allMembers = snap.docs.map(function (doc) {
-          return Object.assign({}, doc.data(), { id: doc.id });
-        });
-        syncExportAccess();
-        render();
-      },
-      function () {
-        if (exportBtn) exportBtn.disabled = true;
-        emptyEl.hidden = false;
-        emptyEl.textContent = "Couldn’t load the family tree — the site’s database permissions may need to be republished.";
-      }
-    );
+  function syncTree() {
+    var data = window.P985?.rosterData;
+    if (!currentUid || window.napCurrentTab !== "family-tree" || !data?.treeLoaded) return;
+    allMembers = data.tree;
+    syncExportAccess();
+    render();
   }
+  document.addEventListener("nap:tab-changed", syncTree);
 
   /* ---------- Layout: simple non-overlapping tree layout, forest-aware ----------
      Generations flow left-to-right (depth -> x); leaves get the next free
@@ -267,7 +255,7 @@
     var roster=memberRoster(member);
     return [member.disaffiliated===true || roster?.disaffiliated===true ? 'Delettered' : '',member.fallen===true || roster?.fallen===true ? 'RIP' : ''].filter(Boolean);
   }
-  document.addEventListener('p985:roster',function(){if(allMembers.length)render();});
+  document.addEventListener('p985:roster',syncTree);
 
   /* ---------- Rendering ---------- */
   /* Each node is a bordered card (chapter-colored outline) containing a
