@@ -448,6 +448,7 @@
                 more.setAttribute("aria-label", "Reply options");
                 c.append(more);
               }
+              controls.append(P.button("Report",()=>P.reportContent("forumPosts/"+id+"/replies/"+r.id)));
               c.append(controls);
               replies.append(c);
               rows
@@ -552,7 +553,7 @@
     });
     toolbar.append(tools, P.row(count, send));
     const attachment = P.el("div", "p-attachment");
-    const photoAttachment = P.photoAttachment(form, file.input, attachment, () => send.disabled);
+    const photoAttachment = P.photoAttachment(form, file.input, attachment, () => send.disabled, key);
     body.append(text.wrap, attachment, toolbar, status);
     form.append(avatar, body, file.wrap);
     let pendingID = null;
@@ -612,16 +613,28 @@
           (kind === "home" || p.kind === "announcement"),
       );
       if(kind==='home' && feedMode==='you')posts=posts.filter(p=>p.pinned||p.authorUid===P.uid||p.chapter===P.me.chapter||p.mentionIds?.includes(P.uid)||p.mentionChapters?.includes(P.me.chapter));
+      const order=kind==='home'?sort:'latest',now=Date.now();
+      if(order.startsWith('top-')){
+        const start=new Date();start.setHours(0,0,0,0);
+        if(order==='top-week')start.setDate(start.getDate()-start.getDay());
+        if(order==='top-month')start.setDate(1);
+        posts=posts.filter(p=>P.date(p.createdAt)>=start);
+      }
+      const rank=p=>{
+        const s=stats[p.id]||{},hours=Math.max(0,(now-P.date(p.createdAt))/3600000);
+        return (1+Math.log1p(3*(s.likeCount||0)+2*(s.replyCount||0))+(P.me.chapter&&p.chapter===P.me.chapter ? 0.4:0))/Math.pow(1+hours/24,.8);
+      };
       posts.sort((a, b) =>
-        sort === "top"
+        order==='relevant'?rank(b)-rank(a):
+        order.startsWith("top")
           ? (stats[b.id]?.likeCount || 0) - (stats[a.id]?.likeCount || 0)
           : P.date(
-              sort === "activity"
+              order === "activity"
                 ? stats[b.id]?.lastActivityAt || b.createdAt
                 : b.createdAt,
             ) -
             P.date(
-              sort === "activity"
+              order === "activity"
                 ? stats[a.id]?.lastActivityAt || a.createdAt
                 : a.createdAt,
             ),
@@ -667,9 +680,10 @@
       );
       const top = P.row();
       if (kind === "home") {
-        const sortMenu=P.el('details','p-sort-picker'),sortLabel=P.el('summary','',({'latest':'Latest','activity':'Recent activity','top':'Most likes'})[sort]),sortOptions=P.el('div','p-sort-options');
+        const sortChoices=[['latest','Latest'],['activity','Recent activity'],['relevant','Relevant'],['top-today','Top today'],['top-week','Top this week'],['top-month','Top this month'],['top','Top all time']];
+        const sortMenu=P.el('details','p-sort-picker'),sortLabel=P.el('summary','',new Map(sortChoices).get(sort)),sortOptions=P.el('div','p-sort-options');
         sortLabel.setAttribute('aria-label','Sort posts');sortMenu.append(sortLabel,sortOptions);
-        [['latest','Latest'],['activity','Recent activity'],['top','Most likes']].forEach(([value,label])=>{const option=P.button(label,()=>{sort=value;sortLabel.textContent=label;sortMenu.open=false;for(const b of sortOptions.children)b.setAttribute('aria-pressed',String(b.dataset.sort===value));render();sortLabel.focus();},'p-sort-option');option.dataset.sort=value;option.setAttribute('aria-pressed',String(sort===value));sortOptions.append(option);});
+        sortChoices.forEach(([value,label])=>{const option=P.button(label,()=>{sort=value;if((sort.startsWith("top")||sort==="relevant")&&feedHasMore){limit=Number.MAX_SAFE_INTEGER;subscribe();}sortLabel.textContent=label;sortMenu.open=false;for(const b of sortOptions.children)b.setAttribute('aria-pressed',String(b.dataset.sort===value));render();sortLabel.focus();},'p-sort-option');option.dataset.sort=value;option.setAttribute('aria-pressed',String(sort===value));sortOptions.append(option);});
         r.querySelector('.p-header').append(sortMenu);
         const modes=P.el('div','p-feed-switch');modes.setAttribute('role','group');modes.setAttribute('aria-label','Feed');
         [['all','All brothers'],['you','For you']].forEach(([value,label])=>{const b=P.button(label,()=>{feedMode=value;for(const tab of modes.children)tab.setAttribute('aria-pressed',String(tab.dataset.mode===value));render();},'p-feed-switch__tab');b.dataset.mode=value;b.setAttribute('aria-pressed',String(feedMode===value));modes.append(b);});r.append(modes);
@@ -859,7 +873,7 @@
     feedLoading = true; updateMore();
     off?.();
     off = P.watch(
-      db.collection("forumPosts").orderBy("createdAt", "desc").limit(limit),
+      limit===Number.MAX_SAFE_INTEGER?db.collection("forumPosts").orderBy("createdAt","desc"):db.collection("forumPosts").orderBy("createdAt", "desc").limit(limit),
       (rows) => {
         feedLoading = false; feedHasMore = rows.length >= limit; updateMore();
         latestPosts = rows;

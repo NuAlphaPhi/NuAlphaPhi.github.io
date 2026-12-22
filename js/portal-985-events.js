@@ -217,21 +217,25 @@
       ctx.restore();
     }
     function resetCover() { rotation = offsetX = offsetY = 0; zoom.value = 1; drawCover(); }
+    let restoredCrop;
     zoom.oninput = drawCover;
     canvas.onpointerdown = e => { drag = { x: e.clientX, y: e.clientY, ox: offsetX, oy: offsetY }; canvas.setPointerCapture(e.pointerId); };
     canvas.onpointermove = e => { if (!drag) return; const scale = 1200 / canvas.getBoundingClientRect().width; offsetX = drag.ox + (e.clientX - drag.x) * scale; offsetY = drag.oy + (e.clientY - drag.y) * scale; drawCover(); };
-    canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
-    canvas.onkeydown = e => { const move = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[e.key]; if (move) { e.preventDefault(); offsetX += move[0]; offsetY += move[1]; drawCover(); } };
+    canvas.onpointerup = canvas.onpointercancel = () => { drag = null; saveDraft(); };
+    canvas.onkeydown = e => { const move = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[e.key]; if (move) { e.preventDefault(); offsetX += move[0]; offsetY += move[1]; drawCover(); saveDraft(); } };
     crop.append(canvas, P.el("small", "p-muted", "Drag to reposition · Zoom to frame your cover"), zoom,
-      P.row(P.button("Rotate", () => { rotation = (rotation + 90) % 360; offsetX = offsetY = 0; drawCover(); }), P.button("Reset crop", resetCover)));
+      P.row(P.button("Rotate", () => { rotation = (rotation + 90) % 360; offsetX = offsetY = 0; drawCover(); saveDraft(); }), P.button("Reset crop", () => {resetCover();saveDraft();})));
     file.input.onchange = () => P.run(form, async () => {
       const chosen = file.input.files?.[0]; if (!chosen) return;
+      const savedCrop=restoredCrop;restoredCrop=null;
       const revision = ++coverRevision; loadingCover = true; send.disabled = true;
       try {
         if (!chosen.type.startsWith("image/") || chosen.size > 20 * 1024 * 1024) throw Error("Choose an image under 20 MB.");
         const bitmap = await createImageBitmap(chosen);
         if (closed || revision !== coverRevision) { bitmap.close(); return; }
         coverBitmap?.close(); coverBitmap = bitmap; resetCover(); crop.hidden = false;
+        if(savedCrop){rotation=savedCrop.rotation;offsetX=savedCrop.x;offsetY=savedCrop.y;zoom.value=savedCrop.zoom;drawCover();}
+        saveDraft();
       } catch (error) { file.input.value = ""; throw error; }
       finally { if (revision === coverRevision) { loadingCover = false; send.disabled = false; } }
     });
@@ -267,7 +271,7 @@
                 selected.has(b.uid)
                   ? selected.delete(b.uid)
                   : selected.add(b.uid);
-                pick();
+                pick();saveDraft();
               },
               "p-choice",
             ),
@@ -292,6 +296,22 @@
     form.classList.add("p-event-editor");
     const d = P.dialog(event ? "Edit event" : "New event", form);
     d.classList.add("p-event-editor-dialog");
+    const persist=P.localDraft?.('event-'+(event?.id||'new'),draft=>{
+      if(closed)return;
+      const box=P.row(P.el('span','','Continue your saved draft?'));
+      box.append(P.button('Restore',()=>{
+        for(const [key,value] of Object.entries(draft.fields))if(f[key]){const i=f[key].input;i[i.type==='checkbox'?'checked':'value']=value;}
+        selected.clear();draft.invited.forEach(uid=>selected.add(uid));pick();
+        if(draft.cover){restoredCrop=draft.crop;const t=new DataTransfer();t.items.add(draft.cover);file.input.files=t.files;file.input.dispatchEvent(new Event('change'));}
+        box.remove();
+      }),P.button('Discard',()=>{persist(null);box.remove();}));form.prepend(box);
+    });
+    function saveDraft(){
+      const fields={};
+      for(const [key,{input:i}] of Object.entries(f))fields[key]=i.type==='checkbox'?i.checked:i.value;
+      persist?.({fields,crop:{x:offsetX,y:offsetY,rotation,zoom:zoom.value},invited:[...selected],cover:file.input.files[0]});
+    }
+    form.addEventListener('input',saveDraft);form.addEventListener('change',saveDraft);
     d.cleanup = () => { closed = true; coverRevision++; coverBitmap?.close(); };
     form.onsubmit = (e) => {
       e.preventDefault();
@@ -342,7 +362,7 @@
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             invitedIds: [...selected],
           });
-          d.close();
+          persist?.(null);d.close();
           P.openEvent(id);
         } finally {
           send.disabled = false;
@@ -446,7 +466,7 @@
       if(organizer && e.hostUid!==P.uid && !P.me.isAdmin) managementMenu.querySelector('.danger')?.remove();
       intro.append(actions);
       if(e.status==='published'){
-        const tools=P.el('div','p-event-tools');side.append(tools);P.eventTools(e,tools);const calendar=tools.querySelector('[aria-label="Calendar"]');if(calendar)actions.prepend(calendar);actions.prepend(P.eventAction('Share event','send',()=>P.run(box,async()=>{try{if(navigator.share)await navigator.share({title:e.title,url:'https://nualphaphi.com/event/'+id});else{await navigator.clipboard.writeText('https://nualphaphi.com/event/'+id);P.toast('Link copied');}}catch(error){if(error.name!=='AbortError')throw error;}})));
+        const tools=P.el('div','p-event-tools');side.append(tools);P.eventTools(e,tools);if(P.saveButton)tools.append(P.saveButton('event',e.id,e.title));const calendar=tools.querySelector('[aria-label="Calendar"]');if(calendar)actions.prepend(calendar);actions.prepend(P.eventAction('Share event','send',()=>P.run(box,async()=>{try{if(navigator.share)await navigator.share({title:e.title,url:'https://nualphaphi.com/event/'+id});else{await navigator.clipboard.writeText('https://nualphaphi.com/event/'+id);P.toast('Link copied');}}catch(error){if(error.name!=='AbortError')throw error;}})));
         if(organizer||P.me.isAdmin)managementMenu.append(P.button('Send attendee announcement',()=>{
           const content=P.el('div'),field=P.field('Announcement','textarea');field.input.maxLength=1500;
           content.append(field.wrap,P.button('Send to attendees',()=>P.run(content,async()=>{await P.event('announce',id,{body:field.input.value});d.close();P.toast('Announcement sent');})));const d=P.dialog('Event announcement',content);
@@ -558,7 +578,7 @@
               ),
             );
             if(r.kind==='comment')for(const emoji of ['❤️','🔥','😂','🎉','👍']){const reaction=P.button(emoji+' '+(r.reactions?.[emoji]||''),()=>P.run(item,async()=>{await P.event('react',id,{commentID:r.id,emoji:r.myReaction===emoji?'':emoji});await loadCommunity();}));reaction.setAttribute('aria-label','React '+emoji);reaction.setAttribute('aria-pressed',String(r.myReaction===emoji));item.append(reaction);}
-            if(r.kind==='comment'&&P.me.isAdmin)item.append(P.button('Delete comment',()=>P.run(item,async()=>{if(await P.confirm('Delete this comment?')){await P.event('deleteComment',id,{commentID:r.id});await loadCommunity();}}),'p-btn danger'));
+            if(r.kind==='comment')item.append(P.button('Report',()=>P.reportContent('appEvents/'+id+'/activity/'+r.id)));if(r.kind==='comment'&&P.me.isAdmin)item.append(P.button('Delete comment',()=>P.run(item,async()=>{if(await P.confirm('Delete this comment?')){await P.event('deleteComment',id,{commentID:r.id});await loadCommunity();}}),'p-btn danger'));
             rows.append(item);
           });
           if (data.next) {

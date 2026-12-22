@@ -1,9 +1,11 @@
 /* Clipboard and file-picker photos share the same pending attachment. */
 (function () {
   const P = window.P985;
-  P.photoAttachment = (form, picker, holder, busy) => {
+  P.photoAttachment = (form, picker, holder, busy, key) => {
     let selected = null, url = null;
+    const persist=key&&P.localDraft?.(key,file=>{if(!selected)choose(file);});
     function clear() {
+      persist?.(null);
       selected = null;
       picker.value = '';
       holder.replaceChildren();
@@ -14,6 +16,7 @@
       if (busy() || !file || !file.type.startsWith('image/')) return;
       clear();
       selected = file;
+      persist?.(file);
       url = URL.createObjectURL(file);
       const thumb = P.button('', () => {
         const image = P.el('img', 'p-pasted-photo-full');

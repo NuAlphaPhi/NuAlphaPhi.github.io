@@ -330,7 +330,7 @@
     emoji.title = "Add emoji";
     emoji.append(P.icon("smile"));
     const attachment = P.el("div", "p-attachment");
-    const photoAttachment = P.photoAttachment(composer, file.input, attachment, () => send.disabled);
+    const photoAttachment = P.photoAttachment(composer, file.input, attachment, () => send.disabled, key);
     const bar = P.el("div", "p-compose-bar");
     bar.append(attach, input.wrap, emoji, send);
     composer.append(hint, attachment, bar, file.wrap, status);
