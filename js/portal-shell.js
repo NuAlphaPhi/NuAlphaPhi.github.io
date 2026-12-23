@@ -37,6 +37,14 @@
     }
   });
 
+  // Focus holds the icon sidebar open only while someone is tabbing. A dialog that
+  // returns focus to a clicked sidebar button must not leave the sidebar open.
+  var sidebarEl = document.querySelector(".portal-shell__sidebar");
+  if (sidebarEl) {
+    document.addEventListener("keydown", function (event) { if (event.key === "Tab") sidebarEl.classList.add("uses-tab"); }, true);
+    document.addEventListener("pointerdown", function () { sidebarEl.classList.remove("uses-tab"); }, true);
+  }
+
   var validNavTabs = Array.prototype.map.call(navBtns, function (btn) {
     return btn.getAttribute("data-tab");
   });
