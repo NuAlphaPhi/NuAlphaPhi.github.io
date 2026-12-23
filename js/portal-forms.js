@@ -706,17 +706,12 @@
   shareAddCollabBtn.addEventListener("click", function () {
     var uid = shareCollabSelect.value;
     if (!uid || !shareModalFormId) return;
-    var form = findForm(shareModalFormId);
     db.collection("forms")
       .doc(shareModalFormId)
       .update({
         collaboratorUids: firebase.firestore.FieldValue.arrayUnion(uid),
+        ["collaboratorShares." + uid]: { at: firebase.firestore.FieldValue.serverTimestamp(), byUid: currentUid },
         updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-      })
-      .then(function () {
-        if (window.napNotifyFormShared) {
-          window.napNotifyFormShared({ recipientUid: uid, formId: shareModalFormId, formTitle: form ? form.title : "" });
-        }
       })
       .catch(function () {
         window.alert("Couldn't add that collaborator. Please try again.");
@@ -730,6 +725,7 @@
       .doc(shareModalFormId)
       .update({
         collaboratorUids: firebase.firestore.FieldValue.arrayRemove(removeBtn.getAttribute("data-collab-remove")),
+        ["collaboratorShares." + removeBtn.getAttribute("data-collab-remove")]: firebase.firestore.FieldValue.delete(),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
       });
   });
@@ -1041,6 +1037,8 @@
           sharedForms = snap.docs.map(function (doc) {
             return Object.assign({}, doc.data(), { id: doc.id });
           });
+          window.NAP_SHARED_FORMS = sharedForms; // For an inbox that loads after this.
+          document.dispatchEvent(new CustomEvent("p985:form-shares", { detail: sharedForms }));
           renderFormsLists();
         },
         function () {

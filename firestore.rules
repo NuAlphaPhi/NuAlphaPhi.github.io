@@ -15,6 +15,40 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('disabled', false) != true;
     }
 
+    // Private notes must never be stored on member-readable roster/profile records.
+    match /disaffiliationNotes/{personId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['note', 'updatedBy', 'updatedAt'])
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 5000
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /memberPlatformUsage/{uid} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Presence is visible only to administrators; members can maintain only their own sessions.
+    match /portalSessions/{sessionId} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'lastSeenAt', 'lastActiveAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.lastSeenAt == request.time
+        && request.resource.data.lastActiveAt == request.time;
+      allow update: if isSignedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.keys().hasOnly(['uid', 'lastSeenAt', 'lastActiveAt'])
+        && request.resource.data.lastSeenAt == request.time
+        && (request.resource.data.lastActiveAt == resource.data.lastActiveAt
+          || request.resource.data.lastActiveAt == request.time);
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // Brother profiles: any signed-in brother can read (needed to show names on
     // announcements/events/comments). A brother manages their own doc; admins
     // can edit anyone's (that's their "change info on other accounts" power)
@@ -233,35 +267,23 @@ service cloud.firestore {
     // sign-in and are scoped per-document to owner/collaborator by the same
     // rule, same pattern as /notifications above.
     match /forms/{formId} {
-      // resource == null first: a GET on a form id that doesn't exist (bad/typo'd
-      // public link) has nothing to protect, and must short-circuit to true
-      // before the other clauses touch resource.data — otherwise accessing
-      // .data on a null resource throws and the whole rule denies, which
-      // surfaces to visitors as a permission error instead of "not found".
-      allow read: if resource == null
-        || (resource.data.published == true && (resource.data.get('requireSignIn', false) != true || isSignedIn()))
-        || (isSignedIn() && (
-          resource.data.createdByUid == request.auth.uid ||
-          (resource.data.collaboratorUids is list && request.auth.uid in resource.data.collaboratorUids)
-        ));
-      allow create: if isSignedIn() && request.resource.data.createdByUid == request.auth.uid;
-      allow update: if isSignedIn() && resource.data.createdByUid == request.auth.uid
+      // Forms and responses are restricted to active administrators.
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.createdByUid == request.auth.uid;
+      allow update: if isAdmin() && resource.data.createdByUid == request.auth.uid
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdByUid','responseCount']);
-      allow delete: if isSignedIn() && resource.data.createdByUid == request.auth.uid;
+      allow delete: if isAdmin() && resource.data.createdByUid == request.auth.uid;
 
-      // Responses: anyone (including unauthenticated visitors via the public
-      // link) can submit a response while the form is published, unless the
-      // owner turned on requireSignIn — then only a signed-in brother can.
-      // Only the form's owner or collaborators can read the responses back.
+      // Only admin owners or admin collaborators can read responses.
       match /responses/{responseId} {
-        allow create: if get(/databases/$(database)/documents/forms/$(formId)).data.get('version', 0) == 0
+        allow create: if isAdmin() && get(/databases/$(database)/documents/forms/$(formId)).data.get('version', 0) == 0
           && get(/databases/$(database)/documents/forms/$(formId)).data.get('onePerAccount', false) == false
           && get(/databases/$(database)/documents/forms/$(formId)).data.get('identified', false) == false
           && get(/databases/$(database)/documents/forms/$(formId)).data.get('closesAt', null) == null
           && get(/databases/$(database)/documents/forms/$(formId)).data.get('responseLimit', null) == null
           && get(/databases/$(database)/documents/forms/$(formId)).data.published == true
           && (get(/databases/$(database)/documents/forms/$(formId)).data.get('requireSignIn', false) != true || isSignedIn());
-        allow read: if isSignedIn() && (
+        allow read: if isAdmin() && (
           get(/databases/$(database)/documents/forms/$(formId)).data.createdByUid == request.auth.uid ||
           (get(/databases/$(database)/documents/forms/$(formId)).data.collaboratorUids is list &&
             request.auth.uid in get(/databases/$(database)/documents/forms/$(formId)).data.collaboratorUids)
@@ -270,7 +292,7 @@ service cloud.firestore {
         // Delete is only for the form's owner, mirroring who can delete the form
         // itself — needed so deleteFormCascade can clear out responses when a
         // form (which may have responses from other brothers) gets deleted.
-        allow delete: if isSignedIn() && get(/databases/$(database)/documents/forms/$(formId)).data.createdByUid == request.auth.uid;
+        allow delete: if isAdmin() && get(/databases/$(database)/documents/forms/$(formId)).data.createdByUid == request.auth.uid;
       }
     }
 
@@ -405,6 +427,15 @@ match /announcementRequests/{id} {
 }
 
 match /forumPosts/{postId} {
+  allow create: if postId.matches('nus-letter-[a-z0-9-]{1,80}') && isSocialAdmin()
+    && request.resource.data.keys().hasOnly(['kind','authorUid','authorName','chapter','issueTitle','body','createdAt'])
+    && request.resource.data.kind == 'announcement'
+    && request.resource.data.authorUid == request.auth.uid
+    && request.resource.data.authorName is string && request.resource.data.authorName.size() <= 200
+    && request.resource.data.chapter is string && request.resource.data.chapter.size() <= 100
+    && request.resource.data.issueTitle is string && request.resource.data.issueTitle.size() > 0 && request.resource.data.issueTitle.size() <= 100
+    && request.resource.data.body is string && request.resource.data.body.size() > 0 && request.resource.data.body.size() <= 2000
+    && request.resource.data.createdAt == request.time;
   allow read: if isSocialMember();
   allow create: if isSocialMember()
     && request.resource.data.keys().hasAll(['authorUid','authorName','chapter','body','createdAt'])
@@ -458,7 +489,7 @@ function channelAllowed(room) {
     || (g.get('chapter', '') != '' && (
       room == 'chapter-' + g.chapter
       || (active && room == 'chapter-actives-' + g.chapter)
-      || (!active && room == 'chapter-alumni-' + g.chapter)))
+      || (g.get('status', '') == 'alumni' && room == 'chapter-alumni-' + g.chapter)))
     || (g.get('term', '') in ['fall','spring','summer'] && g.get('year', '') != '' && room == 'pbs-' + g.term + '-' + g.year)
     || (room == 'leadership' && circleRole(g, ['president','nationalBoard','nationalIntern']))
     || (room == 'nationals' && circleRole(g, ['nationalBoard']))
@@ -466,7 +497,7 @@ function channelAllowed(room) {
     || (room == 'alumni-advisors' && circleRole(g, ['alumniAdvisor','nationalBoard','nationalIntern']))
     || (room == 'pledge-leadership' && circleRole(g, ['pledgeMaster','pledgeWarden']))
     || (room == 'actives' && active)
-    || (room == 'alumni' && !active)
+    || (room == 'alumni' && g.get('status', '') == 'alumni')
   );
 }
 function conversationMember(room) {
@@ -506,6 +537,7 @@ match /socialAccess/{uid} {
     && request.resource.data.year is string
     && (request.resource.data.year == '' || request.resource.data.year.matches('^[0-9]{4}$'))
     && request.resource.data.get('status', '') in ['', 'active','alumni']
+    && request.resource.data.get('status', '') == getAfter(/databases/$(database)/documents/users/$(uid)).data.get('membershipStanding', '')
     && request.resource.data.get('role', '') in ['', 'president','pledgeMaster','pledgeWarden','nationalBoard','nationalIntern','alumniAdvisor'];
   allow delete: if isSocialAdmin();
 }
@@ -640,7 +672,7 @@ function eventVisible(d) {
 }
 function eventHasRSVP(event) {
   return request.auth != null && exists(/databases/$(database)/documents/appEvents/$(event)/attendees/$(request.auth.uid))
-    && get(/databases/$(database)/documents/appEvents/$(event)/attendees/$(request.auth.uid)).data.status in ['going','maybe','busy','waitlist'];
+    && get(/databases/$(database)/documents/appEvents/$(event)/attendees/$(request.auth.uid)).data.status in ['going','maybe','busy'];
 }
 function eventOrganizer(d) { return d.hostUid == request.auth.uid || request.auth.uid in d.collaboratorIds; }
 match /appEvents/{event} {

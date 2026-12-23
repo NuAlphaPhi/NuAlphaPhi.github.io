@@ -20,13 +20,6 @@
     return '<a href="index" class="public-form-card__brand"><img src="img/letters.png" alt="Nu Alpha Phi"></a>';
   }
 
-  var AUTH_ERROR_MESSAGES = {
-    "auth/invalid-email": "Enter a valid email address.",
-    "auth/wrong-password": "Incorrect email or password.",
-    "auth/user-not-found": "Incorrect email or password.",
-    "auth/invalid-credential": "Incorrect email or password.",
-    "auth/too-many-requests": "Too many attempts. Please wait a moment and try again.",
-  };
 
   function renderSignInGate(formId, form) {
     var html = "";
@@ -42,7 +35,7 @@
     html += '<div class="public-form-gate">';
     html += '<p class="public-form-gate__notice">Forms are available to administrators only. Sign in with an admin account to continue.</p>';
     html += '<form id="publicFormSignIn" novalidate>';
-    html += '<div class="form-group"><label class="form-label" for="pf-signin-email">Email</label><input class="form-input" id="pf-signin-email" name="email" type="email" autocomplete="email" required></div>';
+    html += '<div class="form-group"><label class="form-label" for="pf-signin-email">Email or phone number</label><input class="form-input" id="pf-signin-email" name="email" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>';
     html += '<div class="form-group"><label class="form-label" for="pf-signin-password">Password</label><input class="form-input" id="pf-signin-password" name="password" type="password" autocomplete="current-password" required></div>';
     html += '<p class="form-error" id="publicFormSignInError" role="alert" hidden></p>';
     html += '<button class="form-submit" type="submit">Sign In</button>';
@@ -65,8 +58,8 @@
       submitBtn.disabled = true;
       submitBtn.textContent = "Signing in…";
 
-      auth.signInWithEmailAndPassword(email, password).catch(function (err) {
-        errorEl.textContent = AUTH_ERROR_MESSAGES[err.code] || err.message || "Something went wrong. Please try again.";
+      napSignIn(email, password).catch(function (err) {
+        errorEl.textContent = napSignInError(err);
         errorEl.hidden = false;
         submitBtn.disabled = false;
         submitBtn.textContent = "Sign In";

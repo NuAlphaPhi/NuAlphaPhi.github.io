@@ -62,7 +62,7 @@
     if (!viewingStats && stopSessions) {
       stopSessions(); stopSessions = null; sessions = [];
     } else if (viewingStats && !stopSessions) {
-      stopSessions = db.collection("portalSessions").onSnapshot(snapshot=>{
+      stopSessions = db.collection("portalSessions").where("lastSeenAt",">",new Date(Date.now()-120000)).onSnapshot(snapshot=>{
         sessions=snapshot.docs.map(d=>d.data()); presenceError=false; render();
       },()=>{sessions=[];presenceError=true;render();});
       P.loadPlatformUsage();

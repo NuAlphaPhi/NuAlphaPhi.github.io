@@ -35,8 +35,8 @@ service firebase.storage {
       allow read: if legacySession();
 
       allow create: if legacySession()
-        && request.resource.metadata.uploaderUid == request.auth.uid
-          || firestore.get(/databases/(default)/documents/galleryAlbums/$(albumId)).data.createdByUid == request.auth.uid
+        && (request.resource.metadata.uploaderUid == request.auth.uid
+          || firestore.get(/databases/(default)/documents/galleryAlbums/$(albumId)).data.createdByUid == request.auth.uid)
         && request.resource.size < 100 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
 
@@ -160,6 +160,14 @@ function socialChannel(room) {
       allow read: if isActiveMember();
       allow create: if resource == null && isActiveMember() && request.auth.uid == uid && jpegUnderLimit();
       // Referenced covers stay available for published events; replacement uses a new file.
+    }
+    match /newsletters/{file} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember()
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true
+        && file.matches('nus-letter-[a-z0-9-]{1,80}[.]pdf')
+        && request.resource.contentType == 'application/pdf'
+        && request.resource.size > 0 && request.resource.size <= 100 * 1024 * 1024;
     }
     match /brotherLibrary/{fileId}/asset {
       allow read: if isActiveMember();

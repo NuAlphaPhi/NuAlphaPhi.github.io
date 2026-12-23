@@ -119,7 +119,7 @@
       submitBtn.disabled = true;
       submitBtn.textContent = "Signing in…";
 
-      (email.includes("@") ? auth.signInWithEmailAndPassword(email, password).catch(async function(error){if(!["auth/invalid-credential","auth/user-not-found","auth/wrong-password"].includes(error.code))throw error;const result=await callable("emailAliasSignIn",{email,password});return auth.signInWithCustomToken(result.token);}) : callable("phoneSignIn", {phone:email,password}).then(result=>auth.signInWithCustomToken(result.token)))
+      window.napSignIn(email, password)
         .then(async function (credential) {
           const profile=await db.doc('users/'+credential.user.uid).get();
           const value=profile.data();
@@ -132,7 +132,7 @@
           else window.location.href = destination();
         })
         .catch(function (err) {
-          showError(signinError, authErrorMessage(err));
+          showError(signinError, window.napSignInError(err));
         })
         .finally(function () {
           submitBtn.disabled = false;
