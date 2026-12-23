@@ -550,7 +550,10 @@ match /socialChannels/{room}/messages/{mid} {
 match /chatSettings/{uid}/rooms/{room} {
  allow read: if isSocialMember() && request.auth.uid == uid;
  allow create, update: if isSocialMember() && request.auth.uid == uid
-   && request.resource.data.keys().hasOnly(['muted','shareReceipts'])
+   && request.resource.data.keys().hasOnly(['muted','shareReceipts','clearedAt'])
+   // Deleting a chat hides everything up to now for this member only.
+   && (!('clearedAt' in request.resource.data) || request.resource.data.clearedAt == request.time
+     || (resource != null && request.resource.data.clearedAt == resource.data.get('clearedAt', null)))
    && request.resource.data.get('muted',false) is bool && request.resource.data.get('shareReceipts',false) is bool;
 }
 match /conversations/{room} {
@@ -628,6 +631,13 @@ match /blocks/{uid}/members/{other} {
   allow read, delete: if isSocialMember() && request.auth.uid == uid;
   allow create: if isSocialMember() && request.auth.uid == uid && other != uid
     && request.resource.data.keys().hasOnly(['createdAt']) && request.resource.data.createdAt == request.time;
+}
+// Last time a member used the portal, for "Active 20m ago" in Messages. Hidden from anyone they blocked.
+match /memberPresence/{uid} {
+  allow get: if isSocialMember() && (request.auth.uid == uid
+    || !exists(/databases/$(database)/documents/blocks/$(uid)/members/$(request.auth.uid)));
+  allow create, update: if isSocialMember() && request.auth.uid == uid
+    && request.resource.data.keys().hasOnly(['lastActiveAt']) && request.resource.data.lastActiveAt == request.time;
 }
 match /pushDevices/{uid}/tokens/{device} {
   allow read, delete: if request.auth != null && request.auth.uid == uid;
