@@ -14,17 +14,37 @@
   // without sortOrder. Filtering a class must preserve that order.
   P.rosterClassMembers = (classID, rows = people) => rows.filter(r => r.classID === classID);
   const expandedClasses = new Set();
-  const loadedSources = new Set();
+  const loadedSources = new Set(), failedSources = new Set();
+  const settled = () => ["classes","people","links","tree"].every(name => loadedSources.has(name) || failedSources.has(name));
   P.rosterClassRoles = members => {
     const roles = new Map();
     if (members.length) roles.set(members[0].id, 'Captain');
     if (members.length > 1) roles.set(members[members.length - 1].id, 'Co-Captain');
     return roles;
   };
-  const norm = (s) =>
-    String(s || "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, "");
+  // The same names are compared many times while drawing, so remember each result.
+  const normalized = new Map();
+  const norm = (s) => {
+    s = String(s || "");
+    let value = normalized.get(s);
+    if (value === undefined) normalized.set(s, value = s.toLowerCase().replace(/[^a-z0-9]/g, ""));
+    return value;
+  };
+  // Lookups are built once per snapshot; every snapshot is a new array.
+  const treeIndexes = new WeakMap();
+  const treeIndex = records => {
+    let index = treeIndexes.get(records);
+    if (index) return index;
+    index = {classes:new Map(), names:new Map(), pledges:new Map()};
+    const add = (map, key, i) => map.has(key) ? map.get(key).push(i) : map.set(key, [i]);
+    records.forEach((t, i) => {
+      add(index.classes, norm(t.chapter)+"|"+classKey(t.pledgeClass), i);
+      if (norm(t.name)) add(index.names, norm(t.name), i);
+      if (norm(t.pledgeName)) add(index.pledges, norm(t.pledgeName), i);
+    });
+    treeIndexes.set(records, index);
+    return index;
+  };
   const greek = [
     "alpha",
     "beta",
@@ -58,7 +78,7 @@
       .reduce((a, w) => a * 24 + greek.indexOf(w) + 1, 0);
   const classKey = value => norm(String(value || '').replace(/\s*class\s*$/i, ''));
   P.rosterClassCrossing = (c, records = tree) => {
-    const nodes = records.filter(t => norm(t.chapter) === norm(c.chapter) && classKey(t.pledgeClass) === classKey(c.pledgeClass));
+    const nodes = (treeIndex(records).classes.get(norm(c.chapter)+"|"+classKey(c.pledgeClass)) || []).map(i => records[i]);
     const clean = (term, year) => {
       term = String(term || '').trim().toLowerCase();
       if (!['spring','summer','fall','winter'].includes(term) || !/^\d{4}$/.test(String(year || ''))) return '';
@@ -121,11 +141,9 @@
     if(!count)content.append(P.empty('No roster or crossing-date discrepancies found.'));
   };
   function candidates(r) {
-    return tree.filter(
-      (t) =>
-        (norm(r.fullName) && norm(t.name) === norm(r.fullName)) ||
-        (norm(r.pledgeName) && norm(t.pledgeName) === norm(r.pledgeName)),
-    );
+    const index = treeIndex(tree);
+    return [...new Set([...(index.names.get(norm(r.fullName)) || []), ...(index.pledges.get(norm(r.pledgeName)) || [])])]
+      .sort((a, b) => a - b).map(i => tree[i]);
   }
   function issue(r, c) {
     const linked = links[r.id]?.treeID;
@@ -145,10 +163,38 @@
     if (!basicStarted) return;
     const previous=P.rosterData;
     if(!previous || previous.classes!==classes || previous.people!==people || previous.tree!==tree || previous.links!==links || previous.accountLinks!==accountLinks){
-      P.rosterData={classes,people,tree,links,accountLinks,treeLoaded:loadedSources.has("tree"),peopleLoaded:loadedSources.has("people")};
+      P.rosterData={classes,people,tree,links,accountLinks,settled:settled(),treeLoaded:loadedSources.has("tree"),peopleLoaded:loadedSources.has("people")};
       document.dispatchEvent(new Event('p985:roster'));
     }
+    stale = true;
+    showRoster();
+  }
+  // Returning to the page keeps the finished roster unless something changed.
+  let stale = true, drawn = false, drawQueued = false;
+  function showRoster() {
     if (window.napCurrentTab !== "roster") return;
+    const root = P.root("roster"), ready = settled();
+    if (ready && !["classes","people"].every(name => loadedSources.has(name))) {
+      if (!drawn) root.replaceChildren(P.header("Master Roster"), P.empty("The roster couldn’t load. Refresh the page to try again."));
+      return;
+    }
+    if (!drawn && !root.querySelector(".portal-panel-loading")) {
+      const loading = P.el("div", "portal-panel-loading"), spinner = P.el("span", "portal-route-spinner");
+      loading.setAttribute("role", "status"); spinner.setAttribute("aria-hidden", "true");
+      loading.append(spinner, P.el("p", "", "Loading the roster…"));
+      root.replaceChildren(P.header("Master Roster"), loading);
+    }
+    if (!ready || !stale || drawQueued) return;
+    drawQueued = true;
+    // Let the page and its loading animation appear before the heavy drawing.
+    requestAnimationFrame(() => setTimeout(() => {
+      drawQueued = false;
+      if (window.napCurrentTab !== "roster" || !P.rosterData) return;
+      stale = false; drawn = true;
+      drawRoster();
+    }));
+  }
+  function drawRoster() {
     const root = P.root("roster");
     root.replaceChildren(
       P.header(
@@ -196,6 +242,7 @@
       if(viewCache.has(viewMode)){list.replaceChildren(...viewCache.get(viewMode));return;}
       list.replaceChildren();
       if(viewMode!=='classes'){P.renderRosterMatrix(list,P.rosterData,viewMode,chapter,search);viewCache.set(viewMode,[...list.childNodes]);return;}
+      const accounts = P.brothers.map(b => ({b, chapter:norm(b.chapter), pledge:norm(P.name(b)), full:norm([b.firstName, b.lastName].join(" "))}));
       const sorted = [...classes].sort(
         (a, b) =>
           P.chapters.indexOf(a.chapter) - P.chapters.indexOf(b.chapter) ||
@@ -206,6 +253,7 @@
         .forEach((c) => {
           const roles = P.rosterClassRoles(people.filter(r => r.classID === c.id));
           const crossing = P.rosterClassCrossing(c);
+          const classAccounts = accounts.filter(a => a.chapter === norm(c.chapter));
           const members = people.filter(
             (r) =>
               r.classID === c.id &&
@@ -244,13 +292,7 @@
           members.forEach((r) => {
             const row = P.el("div", "p-roster-person"),
               info = P.el("div");
-            const account = P.brothers.filter(
-              (b) =>
-                norm(b.chapter) === norm(c.chapter) &&
-                (norm(P.name(b)) === norm(r.pledgeName) ||
-                  norm([b.firstName, b.lastName].join(" ")) ===
-                    norm(r.fullName)),
-            );
+            const account = classAccounts.filter(a => a.pledge === norm(r.pledgeName) || a.full === norm(r.fullName)).map(a => a.b);
             const num =
               r.pledgeNumber ||
               (account.length === 1 ? account[0].pledgeNumber : "");
@@ -607,6 +649,8 @@
   }
   // Search needs only people and classes. Other tools join these same listeners.
   let basicStarted = false, fullStarted = false;
+  // A source that fails stops the wait, so a page never loads forever.
+  const failed = name => () => { failedSources.add(name); P.rosterData = null; render(); };
   P.ensureRoster = (full = true) => {
     if (!P.uid) return;
     if (!basicStarted) {
@@ -617,7 +661,7 @@
           loadedSources.add("classes"); classes = r;
           render();
         },
-        P.root("roster"),
+        P.root("roster"), failed("classes"),
       );
       P.watch(
         db.collection("masterRoster"),
@@ -625,31 +669,32 @@
           loadedSources.add("people"); people = r.map((p,i)=>({...p,_initialOrder:i})).sort((a,b)=>(a.sortOrder??a._initialOrder)-(b.sortOrder??b._initialOrder));
           render();
         },
-        P.root("roster"),
+        P.root("roster"), failed("people"),
       );
     }
     if (!full || fullStarted) return;
     fullStarted = true;
     P.watch(db.collection('rosterAccountLinks'),rows=>{accountLinks=Object.fromEntries(rows.map(r=>[r.id,r]));render();},P.root('roster'));
-    P.watch(db.collection("rosterTreeLinks"), rows => { loadedSources.add("links"); links = Object.fromEntries(rows.map(r => [r.id,r])); render(); }, P.root("roster"));
+    P.watch(db.collection("rosterTreeLinks"), rows => { loadedSources.add("links"); links = Object.fromEntries(rows.map(r => [r.id,r])); render(); }, P.root("roster"), failed("links"));
     P.watch(
       db.collection("familyTree"),
       (r) => {
         loadedSources.add("tree"); tree = r;
         render();
       },
-      window.napCurrentTab === "family-tree" ? document.getElementById("panel-family-tree") : P.root("roster"),
+      window.napCurrentTab === "family-tree" ? document.getElementById("panel-family-tree") : P.root("roster"), failed("tree"),
     );
   };
   const needsRoster = tab => {
-    if (tab === "roster" && basicStarted) render();
     if (["profile","myprofile","roster","family-tree","leadership","chapter"].includes(tab)) P.ensureRoster();
+    if (tab === "roster" && basicStarted) showRoster();
   };
   P.ready(() => {
     needsRoster(window.napCurrentTab);
     P.listeners.push(() => {
       basicStarted = fullStarted = false;
-      loadedSources.clear();
+      loadedSources.clear(); failedSources.clear();
+      stale = true; drawn = false;
       people = []; classes = []; tree = []; links = {}; accountLinks = {};
       P.rosterData = null;
     });

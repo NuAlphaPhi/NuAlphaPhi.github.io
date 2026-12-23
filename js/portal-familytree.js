@@ -136,6 +136,9 @@
     '<g id="familytreeNodes"></g>' +
     "</g>";
 
+  var loadingEl = document.getElementById("familytreeLoading");
+  var drawn = null, drawQueued = false, pendingFocus = "";
+
   // The roster module owns the tree listener. Reuse its session snapshot.
   window.napOnAuthReady(function (detail) {
     currentUid = detail.uid;
@@ -143,10 +146,41 @@
   });
   function syncTree() {
     var data = window.P985?.rosterData;
-    if (!currentUid || window.napCurrentTab !== "family-tree" || !data?.treeLoaded) return;
-    allMembers = data.tree;
-    syncExportAccess();
-    render();
+    if (!currentUid || window.napCurrentTab !== "family-tree") return;
+    if (newLineageBtn) newLineageBtn.hidden = !isAdmin();
+    if (!data?.settled) { if (!drawn) loadingEl.hidden = false; return; }
+    if (!data.treeLoaded) {
+      loadingEl.hidden = true;
+      if (!drawn) { emptyEl.textContent = "The family tree couldn’t load. Refresh the page to try again."; emptyEl.hidden = false; }
+      return;
+    }
+    // Returning to the page keeps the finished tree unless its records changed.
+    if (drawn && ["tree", "people", "classes", "links"].every(function (key) { return drawn[key] === data[key]; })) {
+      loadingEl.hidden = true;
+      focusPending();
+      return;
+    }
+    if (!drawn) loadingEl.hidden = false;
+    if (drawQueued) return;
+    drawQueued = true;
+    // Let the page and its loading animation appear before the heavy drawing.
+    requestAnimationFrame(function () { setTimeout(function () {
+      drawQueued = false;
+      var latest = window.P985?.rosterData;
+      if (window.napCurrentTab !== "family-tree" || !latest?.treeLoaded) return;
+      try {
+        allMembers = latest.tree;
+        syncExportAccess();
+        render();
+        drawn = latest;
+      } finally { loadingEl.hidden = true; }
+      focusPending();
+    }); });
+  }
+  function focusPending() {
+    var member = pendingFocus && findMember(pendingFocus);
+    pendingFocus = "";
+    if (member) requestAnimationFrame(function () { focusOnMember(member); });
   }
   document.addEventListener("nap:tab-changed", syncTree);
 
@@ -161,14 +195,18 @@
   var ROW_H = CARD_H + 24;
 
   function layoutForest() {
+    var known = new Set(allMembers.map(function (m) { return m.id; })), littles = new Map();
     var roots = allMembers.filter(function (m) {
-      return !m.bigId || !findMember(m.bigId);
+      if (!m.bigId || !known.has(m.bigId)) return true;
+      if (!littles.has(m.bigId)) littles.set(m.bigId, []);
+      littles.get(m.bigId).push(m);
+      return false;
     });
     var nextRow = 0;
     var positions = {};
 
     function place(member, depth) {
-      var kids = childrenOf(member.id);
+      var kids = littles.get(member.id) || [];
       var y;
       if (!kids.length) {
         y = nextRow * ROW_H;
@@ -239,17 +277,34 @@
   }
 
   function memberRoster(member) {
-    var data=window.P985 && window.P985.rosterData, roster;
-    if(data){
-      var linked=Object.entries(data.links||{}).filter(function(entry){return entry[1].treeID===member.id;});
-      if(linked.length===1)roster=data.people.find(function(r){return r.id===linked[0][0];});
-      if(!roster){
-        var norm=function(v){return String(v||'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');};
-        var matches=data.people.filter(function(r){var c=data.classes.find(function(c){return c.id===r.classID;});return c && norm(c.chapter)===norm(member.chapter) && norm(c.pledgeClass).replace(/ class$/,'')===norm(member.pledgeClass).replace(/ class$/,'') && norm(r.fullName)===norm(member.name) && norm(r.pledgeName)===norm(member.pledgeName);});
-        if(matches.length===1)roster=matches[0];
-      }
+    var data=window.P985 && window.P985.rosterData;
+    if(!data) return undefined;
+    if(rosterIndex?.data!==data) rosterIndex=indexRoster(data);
+    var linked=rosterIndex.links.get(member.id)||[], roster;
+    if(linked.length===1)roster=rosterIndex.people.get(linked[0]);
+    if(!roster){
+      var matches=rosterIndex.identities.get(identity(member.chapter,member.pledgeClass,member.name,member.pledgeName))||[];
+      if(matches.length===1)roster=matches[0];
     }
     return roster;
+  }
+  // One pass over the roster, instead of a full scan for every brother drawn.
+  var rosterIndex=null;
+  function identity(chapter,pledgeClass,name,pledgeName) {
+    var norm=function(v){return String(v||'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');};
+    return JSON.stringify([norm(chapter),norm(pledgeClass).replace(/ class$/,''),norm(name),norm(pledgeName)]);
+  }
+  function indexRoster(data) {
+    var index={data:data,links:new Map(),people:new Map(),identities:new Map()};
+    var add=function(map,key,value){if(map.has(key))map.get(key).push(value);else map.set(key,[value]);};
+    var classes=new Map(data.classes.map(function(c){return [c.id,c];}));
+    Object.entries(data.links||{}).forEach(function(entry){add(index.links,entry[1].treeID,entry[0]);});
+    data.people.forEach(function(r){
+      index.people.set(r.id,r);
+      var c=classes.get(r.classID);
+      if(c)add(index.identities,identity(c.chapter,c.pledgeClass,r.fullName,r.pledgeName),r);
+    });
+    return index;
   }
   function memberStatus(member) {
     var roster=memberRoster(member);
@@ -312,6 +367,7 @@
     lastPositions = positions;
 
     document.getElementById("familytreeNodes").innerHTML = allMembers
+      .filter(function (m) { return positions[m.id]; })
       .map(function (m) {
         return nodeSvg(m, positions[m.id]);
       })
@@ -319,7 +375,7 @@
 
     document.getElementById("familytreeEdges").innerHTML = allMembers
       .filter(function (m) {
-        return m.bigId && findMember(m.bigId);
+        return m.bigId && positions[m.bigId] && positions[m.id];
       })
       .map(function (m) {
         return edgeSvg(positions[m.bigId], positions[m.id]);
@@ -523,7 +579,7 @@
     });
   }
 
-  window.napFocusFamilyMember = function(id){window.napSetTab('family-tree');var member=findMember(id);if(member)requestAnimationFrame(function(){focusOnMember(member);});};
+  window.napFocusFamilyMember = function(id){pendingFocus=id;window.napSetTab('family-tree');};
   if (searchResultsEl) {
     searchResultsEl.addEventListener("click", function (e) {
       var opt = e.target.closest("[data-search-result]");
