@@ -173,10 +173,10 @@
           b.classList.toggle("selected",active?.id===r.id && !active?.channel);
           b.setAttribute("aria-pressed",String(active?.id===r.id && !active?.channel));
           b.classList.toggle("is-unread",unread(r));
-          const text=P.el("span","p-conversation-text"), top=P.el("span","p-conversation-top");
-          top.append(P.el("strong","",roomTitle(r)));
-          if(r.lastMessageAt) top.append(P.el("time","",P.date(r.lastMessageAt).toLocaleDateString(undefined,{month:"short",day:"numeric"})));
-          text.append(top,P.el("span","p-conversation-preview",r.lastMessage || (r.kind==="group" ? `${r.memberIds.length} brothers · Group conversation` : "Direct message")));
+          const text=P.el("span","p-conversation-text"), detail=P.el("span","p-conversation-detail");
+          text.append(P.el("strong","",roomTitle(r)),detail);
+          detail.append(P.el("span","p-conversation-preview",r.lastMessage || (r.kind==="group" ? `${r.memberIds.length} brothers · Group conversation` : "Direct message")));
+          if(r.lastMessageAt){const sent=P.date(r.lastMessageAt),time=P.el("time","",sinceMessage(sent));time.dateTime=sent.toISOString();time.title=sent.toLocaleString();detail.append(time);}
           b.append(roomAvatar(r),text);
           if(unread(r)){const dot=P.el("span","p-unread-dot");dot.setAttribute("aria-label","Unread messages");b.append(dot);}
           el.append(b);
@@ -192,6 +192,22 @@
         P.empty("Your channel access changed."),
       );
     }
+  }
+  // Compact ages for the conversation list: now, 5m, 2h, 3d, 6w.
+  function sinceMessage(date, now = Date.now()) {
+    const minutes = Math.floor((now - date.getTime()) / 60000);
+    if (minutes < 1) return "now";
+    if (minutes < 60) return minutes + "m";
+    if (minutes < 1440) return Math.floor(minutes / 60) + "h";
+    if (minutes < 10080) return Math.floor(minutes / 1440) + "d";
+    return Math.floor(minutes / 10080) + "w";
+  }
+  function messagesWelcome() {
+    const box = P.el("div", "p-chat-welcome"), icon = P.el("span", "p-chat-welcome-icon");
+    icon.append(P.icon("send"));
+    box.append(icon, P.el("h2", "", "Your messages"), P.el("p", "p-muted", "Send a message to start a chat."),
+      P.button("Send message", () => P.newConversation(), "p-btn primary"));
+    return box;
   }
   function groupDetails(room) {
     let r=conversations.find(c=>c.id===room.id)||room;
@@ -648,13 +664,22 @@
       matches = P.el("div", "p-recipient-list"),
       selected = new Set(preselected),
       summary = P.el("div", "p-recipient-chips");
-    search.input.placeholder='Search by name or pledge name';search.wrap.classList.add('p-recipient-search');name.input.placeholder='Give your group a name';name.input.maxLength=80;
-    box.append(P.el('p','p-new-message-hint','Choose a brother, or select several to start a group.'),search.wrap,summary,matches,name.wrap);
+    const to=P.el('div','p-recipient-to');
+    search.input.placeholder='Search…';search.wrap.classList.add('p-recipient-search');name.input.placeholder='Name your group';name.input.maxLength=80;name.wrap.classList.add('p-recipient-group');
+    to.append(P.el('strong','','To:'),summary,search.wrap);box.append(to,name.wrap,matches);
+    const toggle=id=>{
+      const row=document.activeElement?.closest?.('.p-recipient-row')?.dataset.uid, top=matches.scrollTop;
+      selected.has(id)?selected.delete(id):selected.add(id);
+      const searched=!!search.input.value;search.input.value='';draw();
+      if(searched)search.input.focus();
+      else{matches.scrollTop=top;if(row)[...matches.children].find(b=>b.dataset.uid===row)?.focus({preventScroll:true});}
+    };
+    search.input.onkeydown=e=>{if(e.key==='Backspace'&&!search.input.value&&selected.size)toggle([...selected].at(-1));};
     function draw() {
       summary.replaceChildren();name.wrap.hidden=selected.size<2;
-      selected.forEach(id=>{const chip=P.button(P.name(P.person(id))+' ×',()=>{selected.delete(id);draw();},'p-recipient-chip');chip.setAttribute('aria-label','Remove '+P.name(P.person(id)));summary.append(chip);});
+      selected.forEach(id=>{const chip=P.button(P.name(P.person(id))+' ×',()=>{toggle(id);search.input.focus();},'p-recipient-chip');chip.setAttribute('aria-label','Remove '+P.name(P.person(id)));summary.append(chip);});
       summary.hidden=!selected.size;
-      const start=box.querySelector('.p-message-start');if(start){start.disabled=!selected.size;start.textContent=sharedPost?'Send post':selected.size>1?'Create group':'Start conversation';}
+      const start=box.querySelector('.p-message-start');if(start){start.disabled=!selected.size;start.textContent=sharedPost?'Send post':selected.size>1?'Create group chat':'Chat';}
       matches.replaceChildren();
       P.brothers
         .filter(
@@ -667,7 +692,7 @@
         )
         .slice(0, 40)
         .forEach(b=>{
-          const button=P.button('',()=>{selected.has(b.uid)?selected.delete(b.uid):selected.add(b.uid);draw();},'p-recipient-row');button.setAttribute('aria-pressed',String(selected.has(b.uid)));
+          const button=P.button('',()=>toggle(b.uid),'p-recipient-row');button.dataset.uid=b.uid;button.setAttribute('aria-pressed',String(selected.has(b.uid)));
           const identity=P.el('span','p-recipient-identity');identity.append(P.el('strong','',P.name(b)),P.el('small','',[b.firstName,b.lastName].filter(Boolean).join(' ')+' · '+(b.chapter||'Brother')));
           button.append(P.avatar(b),identity,P.el('span','p-recipient-check',selected.has(b.uid)?'✓':''));matches.append(button);
         });
@@ -677,7 +702,7 @@
     draw();
     box.append(
       P.button(
-        sharedPost ? "Send post" : "Start conversation",
+        sharedPost ? "Send post" : "Chat",
         () =>
           P.run(box, async () => {
             const members = [...new Set([P.uid, ...selected])].sort();
@@ -712,7 +737,7 @@
                 });
             });
             if (sharedPost) await sendShared(id, sharedPost);
-            d.close();
+            closeNow();
             open({
               id,
               title,
@@ -724,9 +749,13 @@
       ),
     );
     const d = P.dialog(
-      sharedPost ? "Share to a new conversation" : "New message",
+      sharedPost ? "Send post" : "New message",
       box,
     );
+    // Dismissing eases out; opening the chat closes at once so it can take focus.
+    const nativeClose=d.close,closeNow=()=>nativeClose.call(d);let closing=false;
+    d.close=()=>{if(closing)return;closing=true;d.classList.add('is-closing');setTimeout(closeNow,130);};
+    d.addEventListener('cancel',e=>{e.preventDefault();d.close();});
     d.classList.add('p-new-message-dialog');const close=d.querySelector('.p-row > button');if(close){close.textContent='×';close.setAttribute('aria-label','Close new message');}draw();search.input.focus();
   };
   async function sendShared(id, post) {
@@ -774,7 +803,7 @@
   P.ready(() => {
     for (const kind of ["messages", "channels"]) window.NAP_ROUTES.register(kind, id => {
       if (!panes[kind] || !P.accessReady) return false;
-      if (!id) { if(active) {off?.(); receiptOff?.(); roomPrefsOff?.(); active=null;} panes[kind].chat.replaceChildren(P.empty("Choose a conversation.")); return; }
+      if (!id) { if(active) {off?.(); receiptOff?.(); roomPrefsOff?.(); active=null;} panes[kind].chat.replaceChildren(kind === "messages" ? messagesWelcome() : P.empty("Choose a conversation.")); return; }
       const room = (kind === "channels" ? channels() : conversations).find(r => r.id === id);
       if (kind === "messages" && !conversationsLoaded) return false;
       if (!room || (room.kind === "direct" && room.memberIds.some(uid => P.blocks.has(uid)))) {
@@ -799,12 +828,17 @@
       chat.append(P.empty("Choose a conversation."));
       if(tab === "messages") {
         root.classList.add("p-messages-page");
-        root.querySelector(".p-header p")?.remove();
+        const heading=root.querySelector("h1"), top=P.el("div","p-inbox-top"), compose=P.button("",()=>P.newConversation(),"p-inbox-compose");
+        root.querySelector(".p-header").remove();
+        compose.append(P.icon("compose"));compose.setAttribute("aria-label","New message");compose.title="New message";top.append(heading,compose);
         const sidebar=P.el("aside","p-inbox"), tools=P.el("div","p-inbox-tools");
-        const search=P.field("Search conversations","search");search.input.placeholder="Search messages";search.input.oninput=()=>{conversationSearch=search.input.value;lists();};
-        tools.append(P.button("New message",()=>P.newConversation(),"p-btn primary"),search.wrap);
+        const search=P.field("Search conversations","search");search.wrap.classList.add("p-inbox-search");search.wrap.prepend(P.icon("search"));search.input.placeholder="Search";search.input.oninput=()=>{conversationSearch=search.input.value;lists();};
+        tools.append(top,search.wrap);
         sidebar.append(tools,list);layout.append(sidebar,chat);
-        const empty=P.el("div","p-chat-welcome");empty.append(P.icon("send"),P.el("h2","","Your conversations, together."),P.el("p","p-muted","Catch up with a brother or bring the group together."),P.button("Start a conversation",()=>P.newConversation(),"p-btn primary"));chat.replaceChildren(empty);
+        chat.replaceChildren(messagesWelcome());
+        // Keep the ages current while the page stays open.
+        const ages=setInterval(()=>list.querySelectorAll("time").forEach(t=>{t.textContent=sinceMessage(new Date(t.dateTime));}),60000);
+        P.listeners.push(()=>clearInterval(ages));
       } else {root.classList.add("p-channels-page");layout.append(list, chat);}
       root.append(layout);
       panes[tab] = { list, chat };
