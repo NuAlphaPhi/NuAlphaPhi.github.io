@@ -49,7 +49,7 @@
     return {unread:rows.length>0,mentions:mutes.has(r.id)||channelPreferences[r.id]==="none"?0:mentions};
   }
   const previews = {}, previewListeners = new Map();
-  let conversationSearch = "";
+  let conversationSearch = "", channelSearch = "";
   let chatPrefs = {}, prefsLoaded = false, pendingJump = "";
   const presence = {}, presenceListeners = new Map();
   let dismissMenu=()=>{};
@@ -95,9 +95,11 @@
   function channels() {
     return P985Policy.channels(P.grant);
   }
+  // One screen at a time, as on a phone: show the channel list first.
+  const oneScreen = () => !!window.matchMedia?.("(max-width:860px)").matches;
   function restoreChannel(){
     if(window.NAP_ROUTES.read()?.kind === "channels" && window.NAP_ROUTES.read()?.id){window.NAP_ROUTES.restore();return;}
-    if(!P.uid||!P.accessReady||!panes.channels||active?.channel||document.querySelector('[data-panel="channels"]')?.hidden!==false)return;
+    if(!P.uid||!P.accessReady||!panes.channels||active?.channel||document.querySelector('[data-panel="channels"]')?.hidden!==false||oneScreen())return;
     let previous='';try{previous=localStorage.getItem('985.lastChannel.'+P.uid)||'';}catch(_){}
     const room=P985Policy.resumeChannel(P.grant,previous);if(room)open(room);
   }
@@ -151,11 +153,12 @@
     line.textContent = label; line.hidden = !label;
     identity.classList.toggle("is-online", label === "Active now");
   }
-  function leaveRoom() {
+  function roomIcon() { return P.el("span", "p-avatar p-channel-icon", "#"); }
+  function leaveRoom(tab = "messages") {
     off?.(); receiptOff?.(); active = null; head = null;
-    P.root("messages").classList.remove("has-chat");
-    panes.messages.chat.replaceChildren(messagesWelcome());
-    P.go("messages");
+    P.root(tab).classList.remove("has-chat");
+    panes[tab].chat.replaceChildren(tab === "messages" ? messagesWelcome() : P.empty("Choose a channel."));
+    P.go(tab);
     lists();
   }
   function lists() {
@@ -184,7 +187,7 @@
       el.replaceChildren();
       const roomButton = (r) => {
         const b = P.button("", () => open(r));
-        b.append(P.el("span","p-channel-label","# "+roomTitle(r)));
+        b.append(roomIcon(),P.el("span","p-channel-label",roomTitle(r)));
         b.classList.toggle("is-unread",unread(r));
         const status=channelStatus(r);
         if(status.mentions || unread(r)){const badge=P.el("span",status.mentions?"p-channel-indicator p-channel-pings":"p-channel-indicator p-channel-dot",status.mentions?(status.mentions>99?"99+":String(status.mentions)):"");badge.setAttribute("aria-label",status.mentions?`${status.mentions} unread mentions`:"Unread messages");b.append(badge);}
@@ -202,9 +205,10 @@
           group.setAttribute("aria-label", title);
           group.append(P.el("h2", "p-channel-group-title", title));
           const roomList = P.el("div", "p-channel-group-rooms");
-          rooms.filter(r => general.has(r.id) === isGeneral).forEach(r => roomList.append(roomButton(r)));
+          rooms.filter(r => general.has(r.id) === isGeneral && roomTitle(r).toLowerCase().includes(channelSearch.trim().toLowerCase())).forEach(r => roomList.append(roomButton(r)));
           if (roomList.childElementCount) {group.append(roomList); el.append(group);}
         }
+        if (rooms.length && !el.childElementCount) el.append(P.empty("No channels found."));
       } else {
         rooms.map(r => ({...r,...previews[r.id]})).sort((a,b) => P.date(b.lastMessageAt || b.updatedAt || b.createdAt) - P.date(a.lastMessageAt || a.updatedAt || a.createdAt)).filter(r => (roomTitle(r) + " " + (r.memberIds || []).map(id => {const b=P.person(id);return [b?.firstName,b?.lastName,b?.pledgeName].join(" ");}).join(" ")).toLowerCase().includes(conversationSearch.toLowerCase())).forEach(r => {
           const b=P.button("",()=>open(r),"p-btn p-conversation");
@@ -231,6 +235,7 @@
       panes.channels.chat.replaceChildren(
         P.empty("Your channel access changed."),
       );
+      P.root("channels").classList.remove("has-chat");
     }
     syncPresence();
   }
@@ -333,29 +338,38 @@
   function open(r, messageLimit = 100, olderHeight = 0) {
     dismissMenu();off?.();receiptOff?.();
     active = r;
-    if (!r.channel) P.root("messages").classList.add("has-chat");
     if(r.channel){try{localStorage.setItem('985.lastChannel.'+P.uid,r.id);}catch(_){}}
     reply = "";
     const tab = r.channel ? "channels" : "messages";
+    P.root(tab).classList.add("has-chat");
     window.napSetTab(tab, tab, window.NAP_ROUTES.options(tab, r.id));
     const chat = panes[tab].chat;
     chat.replaceChildren();
     head = P.el("div", "p-chat-head");
     let seenBy = [];
+    const back = P.button("", () => leaveRoom(tab), "p-chat-tool p-chat-back"), find = P.button("", searchHistory, "p-chat-tool"), more = P.button("", () => {
+      if (!r.channel) { chatMenu(more); return; }
+      const rect = more.getBoundingClientRect();
+      channelMenu(r, more, rect.right - 240, rect.bottom + 6);
+      document.querySelector(".p-chat-context")?.classList.add("p-chat-options");
+    }, "p-chat-tool p-chat-more");
+    back.setAttribute("aria-label", "Back to " + tab); back.append(P.icon("back"));
+    find.setAttribute("aria-label", "Search this " + (r.channel ? "channel" : "chat")); find.title = find.getAttribute("aria-label"); find.append(P.icon("search"));
+    more.setAttribute("aria-label", (r.channel ? "Channel" : "Chat") + " options"); more.title = more.getAttribute("aria-label"); more.setAttribute("aria-haspopup", "menu"); more.append(P.icon("dots"));
     if (!r.channel) {
-      const back = P.button("", leaveRoom, "p-chat-tool p-chat-back"), other = otherMember(r);
-      back.setAttribute("aria-label", "Back to messages"); back.append(P.icon("back"));
+      const other = otherMember(r);
       const identity=P.button("",()=> {if(r.kind==="group")groupDetails(r);else P.profile(other);},"p-chat-identity");
       const labels=P.el("span");labels.append(P.el("strong","",roomTitle(r)),P.el("small","p-muted",r.kind==="group"?`${r.memberIds.length} brothers`:""));
       if(other)identity.dataset.person=other;
       identity.append(roomAvatar(r),labels);if(r.kind==="group")identity.oncontextmenu=e=>{e.preventDefault();groupDetails(r);};
-      const find = P.button("", searchHistory, "p-chat-tool"), more = P.button("", () => chatMenu(more), "p-chat-tool p-chat-more");
-      find.setAttribute("aria-label", "Search this chat"); find.title = "Search this chat"; find.append(P.icon("search"));
-      more.setAttribute("aria-label", "Chat options"); more.title = "Chat options"; more.setAttribute("aria-haspopup", "menu"); more.append(P.icon("dots"));
       head.append(back, identity, find, more);
       receiptOff=db.collection('conversations/'+r.id+'/readReceipts').onSnapshot(s=>{seenBy=s.docs.filter(d=>d.id!==P.uid&&r.memberIds.includes(d.id)).map(d=>({uid:d.id,readAt:d.data().readAt}));drawSeen();},e=>P.error(head,e));
-    } else head.append(P.el("h2", "", "# " + roomTitle(r)));
-    chat.classList.toggle("p-channel-chat", !!r.channel);
+    } else {
+      const identity = P.el("div", "p-chat-identity"), labels = P.el("span");
+      labels.append(P.el("strong", "", roomTitle(r)), P.el("small", "p-muted", "Channel"));
+      identity.append(roomIcon(), labels);
+      head.append(back, identity, find, more);
+    }
     log = P.el("div", "p-chat-log");
     log.setAttribute("role", "log");
     composer = P.el("form", "p-chat-compose");
@@ -430,14 +444,7 @@
     const path =
       (r.channel ? "socialChannels/" : "conversations/") + r.id + "/messages";
     const cleared = r.channel ? null : clearedAt(r);
-    const roomSearch=P.field('Search loaded messages','search');
-    roomSearch.input.oninput=()=>log.querySelectorAll('.p-message').forEach(el=>{el.hidden=!el.textContent.toLowerCase().includes(roomSearch.input.value.toLowerCase());});
-    roomSearch.wrap.hidden=true;
-    if(r.channel)head.append(P.button('Search',()=>{roomSearch.wrap.hidden=!roomSearch.wrap.hidden;roomSearch.input.focus();}),P.button('Jump to latest',()=>{log.scrollTop=log.scrollHeight;}),
-      P.button('Pinned',()=>{
-      const box=P.el('div');P.dialog('Pinned messages',box);P.run(box,async()=>{const rows=await pinnedMessages();rows.forEach(m=>{box.append(P.el('strong','',m.senderName),P.text(m.body,m));if(m.photoPath)box.append(P.image(m.photoPath));});if(!rows.length)box.append(P.empty('No pinned messages.'));});
-    }),P.button('Find in history',searchHistory));
-    chat.append(head,roomSearch.wrap,log,composer);
+    chat.append(head,log,composer);
     let loadingOlder=false, atBottom=true;
     log.addEventListener('scroll',()=>{atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<150;if(log.scrollTop<20&&!loadingOlder&&Object.keys(roomRows).length>=messageLimit){loadingOlder=true;open(r,messageLimit+100,log.scrollHeight);}});
     let first = true;
@@ -452,11 +459,10 @@
           const rows = s.docs.map((d) => ({ id: d.id, ...d.data() })).reverse();
           roomRows = Object.fromEntries(rows.map((m) => [m.id, m]));
           log.replaceChildren();
-          let divider=false;
           const seen=P.date(reads[(r.channel?'channel-':'chat-')+r.id]?.readAt).getTime();
           if(rows.length>=messageLimit)log.append(P.button('Load older messages',()=>open(r,messageLimit+100,log.scrollHeight)));
           const shown = [];
-          if(!r.channel&&rows.length<messageLimit)log.append(chatIntro());
+          if(rows.length<messageLimit)log.append(chatIntro());
           rows.forEach((m) => {
             if (P.blocks.has(m.senderUid) && (r.channel || r.kind === "direct"))
               return;
@@ -468,68 +474,11 @@
               );
             } catch {}
             if (hidden.includes(m.id)) return;
-            if (!r.channel) { shown.push(m); return; }
-            if(!divider&&m.senderUid!==P.uid&&P.date(m.createdAt).getTime()>seen){log.append(P.el('p','p-unread-divider','New messages'));divider=true;}
-            const c = P.el(
-              "div",
-              "p-message" +
-                (r.channel
-                  ? " p-channel-message"
-                  : m.senderUid === P.uid
-                    ? " mine"
-                    : ""),
-            );
-            c.append(
-              P.author(m.senderUid, m.senderName),
-              P.el("small", "", P.when(m.createdAt)+(m.editedAt?" · edited":"")+(m.pinned?" · pinned":"")),
-            );
-            if (m.replyToID)
-              c.append(
-                P.el(
-                  "div",
-                  "p-reply",
-                  roomRows[m.replyToID]
-                    ? roomRows[m.replyToID].senderName +
-                        ": " +
-                        roomRows[m.replyToID].body
-                    : "Reply to an earlier message",
-                ),
-              );
-            c.append(P.text(m.body, m));
-            if (m.photoPath) {
-              const img = P.image(m.photoPath);
-              img.onclick = () => P.expand(m.photoPath);
-              c.append(img);
-            }
-            if (m.sharedPostID)
-              c.append(
-                P.button("View shared post", () => P.openPost(m.sharedPostID)),
-              );
-            if (m.pollID) P.poll(m.pollID, c);
-            const actions = P.el("div", "p-actions");
-            const counts = {};
-            Object.values(m.reactions || {})
-              .filter(Boolean)
-              .forEach((e) => (counts[e] = (counts[e] || 0) + 1));
-            Object.entries(counts).forEach(([emoji, n]) =>
-              actions.append(P.button(emoji + " " + n, () => showReactions(m, emoji))),
-            );
-            actions.append(P.button("•••", (e) => menu(m, e)));
-            c.append(actions);
-            c.ondblclick = (e) => {
-              if (!e.target.closest("button,img")) react(m, "❤️");
-            };
-            c.oncontextmenu = (e) => {
-              e.preventDefault();
-              menu(m, e);
-            };
-            log.append(c);
+            shown.push(m);
           });
-          if (!r.channel) drawBubbles(shown, seen);
-          else if (!rows.length) log.append(P.empty("Start the conversation."));
+          drawBubbles(shown, seen);
           if(first&&olderHeight)log.scrollTop=Math.max(1,log.scrollHeight-olderHeight);
           else if (first || nearBottom) log.scrollTop = log.scrollHeight;
-          roomSearch.input.oninput();
           if (pendingJump) { const id = pendingJump; pendingJump = ""; showMessage(id); }
           first = false;
           read().catch((e) => P.error(head, e));
@@ -537,6 +486,11 @@
         (e) => P.error(chat, e),
       );
     function chatIntro() {
+      if (r.channel) {
+        const start = P.el("div", "p-chat-intro");
+        start.append(roomIcon(), P.el("h2", "", roomTitle(r)), P.el("p", "p-muted", "This is the start of the channel."));
+        return start;
+      }
       const box = P.el("div", "p-chat-intro"), person = P.person(otherMember(r));
       box.append(roomAvatar(r), P.el("h2", "", roomTitle(r)),
         P.el("p", "p-muted", r.kind === "group" ? `${r.memberIds.length} brothers` : [[person?.firstName, person?.lastName].filter(Boolean).join(" "), person?.chapter].filter(Boolean).join(" · ")),
@@ -570,7 +524,7 @@
         body.title = sentAt(m).toLocaleString();
         // Screen readers get the sender and time that the layout shows by position.
         body.append(P.el("span", "p-sr-only", (mine ? "You" : m.senderName || "Brother") + ", " + sentLabel(sentAt(m)) + ": "));
-        if (r.kind === "group" && starts && !mine) body.append(P.el("small", "p-dm-name", P.name(P.person(m.senderUid) || { pledgeName: m.senderName })));
+        if ((r.channel || r.kind === "group") && starts && !mine) body.append(P.el("small", "p-dm-name", P.name(P.person(m.senderUid) || { pledgeName: m.senderName })));
         if (m.replyToID) {
           const from = roomRows[m.replyToID], quote = P.button("", () => from && showMessage(from.id), "p-dm-quote");
           quote.append(P.el("small", "", from ? "Reply to " + (from.senderUid === P.uid ? "you" : from.senderName) : "Reply"), P.el("span", "", from ? from.body || "Photo" : "An earlier message"));
@@ -587,6 +541,7 @@
         if (sticker) body.append(sticker);
         else if (m.body) { const text = P.text(m.body, m); text.classList.add(onlyEmoji(m.body) ? "p-dm-emoji" : "p-dm-bubble"); body.append(text); }
         if (m.sharedPostID) body.append(P.button("View shared post", () => P.openPost(m.sharedPostID), "p-dm-bubble p-dm-post"));
+        if (m.pollID) { const poll = P.el("div", "p-dm-poll"); body.append(poll); Promise.resolve(P.poll(m.pollID, poll)).then(() => { if (atBottom) log.scrollTop = log.scrollHeight; }); }
         const counts = {};
         Object.values(m.reactions || {}).filter(Boolean).forEach(e => (counts[e] = (counts[e] || 0) + 1));
         if (Object.keys(counts).length) {
@@ -638,7 +593,7 @@
     }
     function searchHistory() {
       const box = P.el("div", "p-find"), field = P.field("Search messages", "search"), results = P.el("div", "p-find-results"), note = P.el("p", "p-muted");
-      const d = P.popup(r.channel ? "Search message history" : "Search chat", box, "p-find-dialog");
+      const d = P.popup(r.channel ? "Search channel" : "Search chat", box, "p-find-dialog");
       let rows = [], pinned = [], loading = null, closed = false;
       d.cleanup = () => { closed = true; };
       field.input.placeholder = "Search"; field.wrap.classList.add("p-inbox-search"); field.wrap.prepend(P.icon("search"));
@@ -657,7 +612,6 @@
         } while (cursor);
       })().catch(e => { loading = null; throw e; });
       const go = m => P.run(box, async () => {
-        if (r.channel) return;
         if (showMessage(m.id)) { d.close(); return; }
         await load();
         const at = rows.findIndex(x => x.id === m.id);
@@ -1005,11 +959,11 @@
   P.ready(() => {
     for (const kind of ["messages", "channels"]) window.NAP_ROUTES.register(kind, id => {
       if (!panes[kind] || !P.accessReady) return false;
-      if (!id) { if(active) {off?.(); receiptOff?.(); active=null;} if(kind === "messages") P.root(kind).classList.remove("has-chat"); panes[kind].chat.replaceChildren(kind === "messages" ? messagesWelcome() : P.empty("Choose a conversation.")); return; }
+      if (!id) { if(active) {off?.(); receiptOff?.(); active=null;} P.root(kind).classList.remove("has-chat"); panes[kind].chat.replaceChildren(kind === "messages" ? messagesWelcome() : P.empty("Choose a channel.")); return; }
       const room = (kind === "channels" ? channels() : conversations).find(r => r.id === id);
       if (kind === "messages" && !(conversationsLoaded && prefsLoaded)) return false;
       if (!room || (room.kind === "direct" && room.memberIds.some(uid => P.blocks.has(uid)))) {
-        off?.(); receiptOff?.(); active=null; if(kind === "messages") P.root(kind).classList.remove("has-chat");
+        off?.(); receiptOff?.(); active=null; P.root(kind).classList.remove("has-chat");
         panes[kind].chat.replaceChildren(P.empty("This conversation is unavailable to your account.")); return;
       }
       open(room);
@@ -1028,20 +982,18 @@
         list = P.el("div", "p-room-list"),
         chat = P.el("div", "p-chat");
       chat.append(P.empty("Choose a conversation."));
-      if(tab === "messages") {
-        root.classList.add("p-messages-page");
-        const heading=root.querySelector("h1"), top=P.el("div","p-inbox-top"), compose=P.button("",()=>P.newConversation(),"p-inbox-compose");
-        root.querySelector(".p-header").remove();
-        compose.append(P.icon("compose"));compose.setAttribute("aria-label","New message");compose.title="New message";top.append(heading,compose);
-        const sidebar=P.el("aside","p-inbox"), tools=P.el("div","p-inbox-tools");
-        const search=P.field("Search conversations","search");search.wrap.classList.add("p-inbox-search");search.wrap.prepend(P.icon("search"));search.input.placeholder="Search";search.input.oninput=()=>{conversationSearch=search.input.value;lists();};
-        tools.append(top,search.wrap);
-        sidebar.append(tools,list);layout.append(sidebar,chat);
-        chat.replaceChildren(messagesWelcome());
-        // Keep the ages current while the page stays open.
-        const ages=setInterval(()=>list.querySelectorAll("time").forEach(t=>{t.textContent=sinceMessage(new Date(t.dateTime));}),60000);
-        P.listeners.push(()=>clearInterval(ages));
-      } else {root.classList.add("p-channels-page");layout.append(list, chat);}
+      const messages=tab === "messages", heading=root.querySelector("h1"), top=P.el("div","p-inbox-top");
+      root.classList.add("p-chat-page",messages?"p-messages-page":"p-channels-page");
+      root.querySelector(".p-header").remove();top.append(heading);
+      if(messages){const compose=P.button("",()=>P.newConversation(),"p-inbox-compose");compose.append(P.icon("compose"));compose.setAttribute("aria-label","New message");compose.title="New message";top.append(compose);}
+      const sidebar=P.el("aside","p-inbox"), tools=P.el("div","p-inbox-tools");
+      const search=P.field(messages?"Search conversations":"Search channels","search");search.wrap.classList.add("p-inbox-search");search.wrap.prepend(P.icon("search"));search.input.placeholder="Search";search.input.oninput=()=>{if(messages)conversationSearch=search.input.value;else channelSearch=search.input.value;lists();};
+      tools.append(top,search.wrap);
+      sidebar.append(tools,list);layout.append(sidebar,chat);
+      chat.replaceChildren(messages?messagesWelcome():P.empty("Choose a channel."));
+      // Keep the ages current while the page stays open.
+      const ages=setInterval(()=>list.querySelectorAll("time").forEach(t=>{t.textContent=sinceMessage(new Date(t.dateTime));}),60000);
+      P.listeners.push(()=>clearInterval(ages));
       root.append(layout);
       panes[tab] = { list, chat };
     }
@@ -1242,8 +1194,12 @@
   document.addEventListener("nap:tab-changed", (e) => {
     if (active && e.detail.tab !== (active.channel ? "channels" : "messages")) {
       off?.();receiptOff?.();
+      const left = active.channel ? "channels" : "messages";
       off = null;
       active = null;
+      // Its live updates have stopped, so don't leave the old conversation on screen.
+      P.root(left)?.classList.remove("has-chat");
+      panes[left].chat.replaceChildren(left === "messages" ? messagesWelcome() : P.empty("Choose a channel."));
     }
     if(e.detail.tab==="channels")restoreChannel();
   });

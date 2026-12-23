@@ -329,32 +329,6 @@
   padding: 12px;
   border-top: 1px solid var(--grey-200);
 }
-.p-message {
-  margin: 12px 0;
-  max-width: 85%;
-  padding: 12px 15px;
-  background: var(--grey-100);
-  border-radius: 15px;
-}
-.p-message.mine {
-  margin-left: auto;
-  background: #7c23472c;
-}
-.p-message .p-avatar {
-  width: 28px;
-  height: 28px;
-}
-.p-message small {
-  font-size: 0.7rem;
-}
-.p-message .p-actions {
-  gap: 8px;
-  margin-top: 7px;
-}
-.p-message .p-btn {
-  padding: 3px 8px;
-  font-size: 0.78rem;
-}
 .p-reply {
   border-left: 2px solid var(--maroon);
   padding: 5px 10px;
@@ -751,52 +725,6 @@ html:not(:is([data-theme="dark"],[data-theme="darker"],[data-theme="maroon"])) .
   padding: 12px 0;
   min-height: 140px;
 }
-.p-channel-message {
-  position: relative;
-  max-width: 100%;
-  background: transparent !important;
-  margin: 0 !important;
-  border-radius: 0;
-  padding: 10px 50px 12px 18px;
-}
-.p-channel-message:hover {
-  background: #8888880a !important;
-}
-.p-channel-message > .p-text,
-.p-channel-message > .p-photo,
-.p-channel-message > .p-reply {
-  margin-left: 42px;
-}
-.p-channel-message > .p-photo {
-  width: calc(100% - 42px);
-}
-.p-channel-message > .p-text {
-  margin-top: 2px;
-  font-size: 0.94rem;
-  line-height: 1.5;
-}
-.p-channel-message > small {
-  position: absolute;
-  top: 15px;
-  right: 20px;
-  font-size: 0.68rem;
-}
-.p-channel-message .p-name {
-  font-size: 0.88rem;
-}
-.p-channel-message > .p-actions {
-  margin-left: 42px;
-}
-.p-channel-message .p-avatar {
-  width: 30px;
-  height: 30px;
-}
-.p-message .p-actions .p-btn:last-child {
-  opacity: 0.45;
-}
-.p-message:hover .p-actions .p-btn:last-child {
-  opacity: 1;
-}
 .p-chat-layout {
   height: calc(100dvh - 220px);
   min-height: 450px;
@@ -846,19 +774,11 @@ html:not(:is([data-theme="dark"],[data-theme="darker"],[data-theme="maroon"])) .
     gap: 3px;
     padding: 5px;
   }
-  .p-channel-message > small {
-    position: static;
-    display: block;
-    margin-left: 40px;
-  }
   .p-post-input textarea {
     font-size: 1.1rem;
   }
   .p-chat-compose {
     padding: 10px;
-  }
-  .p-channel-message {
-    padding-right: 15px;
   }
 }
 /* Home: navigation / timeline / useful updates. */
@@ -1523,18 +1443,11 @@ button.p-chapter-person:hover { background:var(--grey-50); }
 .p985 .p-channel-group-title { padding:0 13px 10px; font-size:.68rem; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--grey-400); }
 .p-channel-group-rooms { display:flex; flex-direction:column; gap:3px; }
 .p-channel-group-rooms .p-btn { width:100%; }
-@media(max-width:860px) {
-  .p-room-list.p-channel-groups { flex-direction:column; max-height:none; overflow:visible; gap:12px; }
-  .p-channel-group { min-width:0; }
-  .p-channel-group + .p-channel-group { margin-top:0; padding-top:12px; }
-  .p-channel-group-rooms { flex-direction:row; overflow-x:auto; padding-bottom:5px; }
-  .p-channel-group-rooms .p-btn { width:auto; white-space:nowrap; max-width:none; }
-}
 
 /* A compact inbox with member identities shared with the app. */
-.p-messages-page .p-chat-layout { grid-template-columns:310px minmax(0,1fr); gap:0; border:1px solid var(--grey-200); border-radius:18px; overflow:hidden; height:calc(100dvh - 215px); }
+.p-chat-page .p-chat-layout { grid-template-columns:310px minmax(0,1fr); gap:0; border:1px solid var(--grey-200); border-radius:18px; overflow:hidden; height:calc(100dvh - 215px); }
 .p-inbox { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--grey-200); background:var(--portal-card); }
-.p-messages-page .p-room-list { padding:8px; gap:4px; }
+.p-chat-page .p-room-list { padding:8px; gap:4px; }
 .p-room-list .p-conversation { display:flex; align-items:center; gap:12px; padding:14px 10px; width:100%; border-radius:12px; color:var(--black); }
 .p-conversation > .p-avatar { width:46px; height:46px; flex-shrink:0; }
 .p-conversation-text { flex:1; min-width:0; display:grid; gap:5px; }
@@ -1542,7 +1455,7 @@ button.p-chapter-person:hover { background:var(--grey-50); }
 .p-chat-avatars .p-avatar { width:32px; height:32px; font-size:.65rem; border:2px solid var(--portal-card); position:absolute; top:0; left:0; }
 .p-chat-avatars .p-avatar:nth-child(2) { top:16px; left:16px; }
 .p-unread-dot { width:7px; height:7px; border-radius:50%; background:#cf6689; flex-shrink:0; }
-.p-messages-page .p-chat { border:0; border-radius:0; }
+.p-chat-page .p-chat { border:0; border-radius:0; }
 .p-chat-identity { display:flex; align-items:center; gap:12px; border:0; background:none; color:inherit; text-align:left; cursor:pointer; }
 .p-chat-identity > span:last-child { display:grid; gap:4px; }
 .p-chat-identity small { font-size:.75rem; }
@@ -1566,10 +1479,10 @@ button.p-chapter-person:hover { background:var(--grey-50); }
 .p-roster-person .p-btn,.p-roster-edit-class { font-size:.75rem; padding:7px 10px; }
 .p-roster-edit-class { margin:12px 20px 0; }
 @media(max-width:860px) {
- .p-messages-page .p-chat-layout { grid-template-columns:1fr; height:auto; }
+ .p-chat-page .p-chat-layout { grid-template-columns:1fr; height:auto; }
  .p-inbox { border-right:0; border-bottom:1px solid var(--grey-200); }
- .p-messages-page .p-room-list { flex-direction:column; max-height:240px; }
- .p-messages-page .p-room-list button { max-width:none; flex-shrink:0; }
+ .p-chat-page .p-room-list { flex-direction:column; max-height:240px; }
+ .p-chat-page .p-room-list button { max-width:none; flex-shrink:0; }
  .p-roster-summary { padding:16px; gap:10px; }
  .p-roster-person { flex-wrap:wrap; gap:8px; }
 }
