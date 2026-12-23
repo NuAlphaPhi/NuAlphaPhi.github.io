@@ -69,7 +69,7 @@ test('recipient picker reveals the group name only for multiple recipients',()=>
  dialog.querySelector('.p-recipient-chip').click();assert.equal(field.hidden,true);
 });
 test('entering Channels opens General, then restores the last channel after leaving',()=>{
- const c=setup(),P=c.P985,paths=[];c.setInterval=()=>0;
+ const c=setup(),P=c.P985,paths=[];c.setInterval=()=>0;c.MutationObserver=class{observe(){}};
  const query={where(){return this;},orderBy(){return this;},limit(){return this;},doc(){return this;},onSnapshot(){return ()=>{};},set:async()=>{}};
  c.db.collection=path=>{paths.push(path);return query;};c.db.doc=()=>query;
  P.watch=()=>()=>{};P.photoAttachment=()=>({clear(){}});

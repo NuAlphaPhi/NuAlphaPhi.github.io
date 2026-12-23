@@ -50,6 +50,8 @@
   }
   const previews = {}, previewListeners = new Map();
   let conversationSearch = "";
+  let chatPrefs = {}, prefsLoaded = false, pendingJump = "";
+  const presence = {}, presenceListeners = new Map();
   let dismissMenu=()=>{};
   function menuAt(anchor, x, y) {
     dismissMenu();
@@ -116,6 +118,46 @@
         P.date(i.createdAt) > P.date(reads[key]?.readAt),
     );
   }
+  // When this member deleted the chat. Only later messages belong to it.
+  const clearedAt = r => chatPrefs[r.id]?.clearedAt || null;
+  function isDeleted(r) {
+    const cleared = clearedAt(r), latest = previews[r.id];
+    if (!cleared || (active && !active.channel && active.id === r.id)) return false;
+    return !latest?.messageID || (!!latest.lastMessageAt && P.date(latest.lastMessageAt) <= P.date(cleared));
+  }
+  const visibleChats = () => prefsLoaded ? conversations.filter(r => (r.kind !== "direct" || !r.memberIds.some(id => P.blocks.has(id))) && !isDeleted(r)) : [];
+  const otherMember = r => r?.kind === "direct" ? r.memberIds.find(id => id !== P.uid) : "";
+  // Watch only people in the newest direct chats, and only while Messages is on screen.
+  function syncPresence() {
+    const showing = P.uid && window.napCurrentTab === "messages" && !document.hidden;
+    const people = showing ? visibleChats().map(r => ({...r, ...previews[r.id]})).filter(otherMember)
+      .sort((a,b) => P.date(b.lastMessageAt || b.createdAt) - P.date(a.lastMessageAt || a.createdAt)).slice(0, 20).map(otherMember) : [];
+    if (showing && !active?.channel && otherMember(active)) people.push(otherMember(active));
+    const wanted = new Set(people);
+    for (const [uid, stop] of presenceListeners) if (!wanted.has(uid)) { stop(); presenceListeners.delete(uid); delete presence[uid]; }
+    wanted.forEach(uid => {
+      if (presenceListeners.has(uid)) return;
+      presenceListeners.set(uid, () => {});
+      presenceListeners.set(uid, db.doc("memberPresence/" + uid).onSnapshot(snap => { presence[uid] = snap.data()?.lastActiveAt || null; drawPresence(); }, () => { presence[uid] = null; drawPresence(); }));
+    });
+    drawPresence();
+  }
+  function drawPresence() {
+    const online = uid => P.activeLabel(presence[uid]) === "Active now";
+    panes.messages?.list.querySelectorAll("[data-person]").forEach(b => b.classList.toggle("is-online", online(b.dataset.person)));
+    const identity = head?.querySelector(".p-chat-identity[data-person]");
+    if (!identity) return;
+    const label = P.activeLabel(presence[identity.dataset.person]), line = identity.querySelector("small");
+    line.textContent = label; line.hidden = !label;
+    identity.classList.toggle("is-online", label === "Active now");
+  }
+  function leaveRoom() {
+    off?.(); receiptOff?.(); active = null; head = null;
+    P.root("messages").classList.remove("has-chat");
+    panes.messages.chat.replaceChildren(messagesWelcome());
+    P.go("messages");
+    lists();
+  }
   function lists() {
     window.NAP_ROUTES.restore();
     const channelNav=document.querySelector('[data-tab="channels"]');
@@ -126,7 +168,7 @@
       if(unreadChannels||pings){const badge=P.el("span",pings?"p-channel-indicator p-channel-pings":"p-channel-indicator p-channel-dot",pings?(pings>99?"99+":String(pings)):"");badge.setAttribute("aria-hidden","true");channelNav.append(badge);}
       channelNav.setAttribute("aria-label",`Channels${unreadChannels?`, ${unreadChannels} unread channels`:""}${pings?`, ${pings} mentions`:""}`);
     }
-    const count=conversations.filter(r=>(r.kind!=="direct" || !r.memberIds.some(id=>P.blocks.has(id))) && unread(r)).length;
+    const count=visibleChats().filter(r=>unread(r)).length;
     const nav=document.querySelector('[data-tab="messages"]');
     if(nav){let badge=nav.querySelector('.p-messages-badge');if(!badge){badge=P.el('span','p-messages-badge');nav.append(badge);}badge.hidden=!count;badge.dataset.count=count>99?'99+':String(count);badge.textContent='';nav.setAttribute('aria-label',count?`Messages, ${count} unread conversations`:'Messages');}
 
@@ -134,14 +176,11 @@
       ["channels", channels()],
       [
         "messages",
-        conversations.filter(
-          (r) =>
-            r.kind !== "direct" || !r.memberIds.some((id) => P.blocks.has(id)),
-        ),
+        visibleChats(),
       ],
     ]) {
       const el = panes[tab]?.list;
-      if (!el) continue;
+      if (!el || (tab === "messages" && !prefsLoaded)) continue;
       el.replaceChildren();
       const roomButton = (r) => {
         const b = P.button("", () => open(r));
@@ -169,6 +208,7 @@
       } else {
         rooms.map(r => ({...r,...previews[r.id]})).sort((a,b) => P.date(b.lastMessageAt || b.updatedAt || b.createdAt) - P.date(a.lastMessageAt || a.updatedAt || a.createdAt)).filter(r => (roomTitle(r) + " " + (r.memberIds || []).map(id => {const b=P.person(id);return [b?.firstName,b?.lastName,b?.pledgeName].join(" ");}).join(" ")).toLowerCase().includes(conversationSearch.toLowerCase())).forEach(r => {
           const b=P.button("",()=>open(r),"p-btn p-conversation");
+          if(otherMember(r))b.dataset.person=otherMember(r);
           if(r.kind==="group")b.oncontextmenu=e=>{e.preventDefault();groupDetails(r);};
           b.classList.toggle("selected",active?.id===r.id && !active?.channel);
           b.setAttribute("aria-pressed",String(active?.id===r.id && !active?.channel));
@@ -192,6 +232,7 @@
         P.empty("Your channel access changed."),
       );
     }
+    syncPresence();
   }
   // Compact ages for the conversation list: now, 5m, 2h, 3d, 6w.
   function sinceMessage(date, now = Date.now()) {
@@ -239,7 +280,7 @@
         r.memberIds.forEach(uid=>{const person=P.person(uid),b=P.button("",()=>{d.close();P.profile(uid);},"p-group-member");b.append(P.avatar(person),P.el("span","",P.name(person)),P.el("small","p-muted",uid===P.uid?"You":person?.chapter||""));content.append(b);});return;
       }
       let hidden=[];try{hidden=JSON.parse(localStorage.getItem(`985.hidden.${P.uid}.conversations/${r.id}/messages`)||"[]");}catch{}
-      const rows=messages.filter(m=>!hidden.includes(m.id));
+      const cleared=clearedAt(r),rows=messages.filter(m=>!hidden.includes(m.id)&&(!cleared||P.date(m.createdAt)>P.date(cleared)));
       if(selected==="Media"){
         const grid=P.el("div","p-group-media");rows.filter(m=>m.photoPath).forEach(m=>{const b=P.button("",()=>P.expand(m.photoPath),"p-group-photo");b.append(P.image(m.photoPath,"","Photo from "+(m.senderName||"a brother")));grid.append(b);});content.append(grid);
         if(!grid.childElementCount)content.append(P.empty(loading?"Loading media…":"No photos in the messages loaded so far."));
@@ -257,7 +298,7 @@
     async function load(){if(loading||exhausted)return;loading=true;draw();try{let query=db.collection(`conversations/${r.id}/messages`).orderBy("createdAt","desc").limit(100);if(cursor)query=query.startAfter(cursor);const page=await query.get();messages.push(...page.docs.map(doc=>({id:doc.id,...doc.data()})));cursor=page.docs.at(-1)||cursor;exhausted=page.size<100;}catch(error){loading=false;draw();P.error(content,error);return;}loading=false;draw();}
     ["Members","Media","Links"].forEach(label=>tabs.append(P.button(label,()=>{selected=label;draw();if(label!=="Members"&&!messages.length&&!exhausted)load();},"p-btn")));
     const membership=P.el('div','p-card');membership.append(P.el('p','p-muted','New members can read the full group history. Removing a member ends their access.'));
-    const manage=(operation,memberUid)=>P.run(membership,async()=>{await P.call('portalAction',{action:'group',roomID:r.id,operation,memberUid});d.close();P.toast('Group updated');if(operation==='leave'){off?.();active=null;P.go('messages');}});
+    const manage=(operation,memberUid)=>P.run(membership,async()=>{await P.call('portalAction',{action:'group',roomID:r.id,operation,memberUid});d.close();P.toast('Group updated');if(operation==='leave')leaveRoom();});
     if(r.createdBy===P.uid||P.me.isAdmin){
       const member=P.select('Current member',r.memberIds.map(id=>[id,P.name(P.person(id))]),r.memberIds[0]);
       const add=P.select('Add brother',P.brothers.filter(b=>!r.memberIds.includes(b.uid)).map(b=>[b.uid,P.name(b)+' · '+b.chapter]));
@@ -274,7 +315,7 @@
     // Reactions, edits and tab switches redraw the room without adding anything to read.
     const newest = Math.max(0, ...Object.values(roomRows).filter(m => m.senderUid !== P.uid).map(m => P.date(m.createdAt).getTime()));
     if (reads[key]?.readAt && newest <= P.date(reads[key].readAt).getTime() && !pending.length) return;
-    if(!room.channel && roomPrefs.shareReceipts)await db.doc('conversations/'+room.id+'/readReceipts/'+P.uid).set({readAt:P.stamp()});
+    if(!room.channel && chatPrefs[room.id]?.shareReceipts)await db.doc('conversations/'+room.id+'/readReceipts/'+P.uid).set({readAt:P.stamp()});
     await db
       .doc("roomReads/" + P.uid + "/rooms/" + key)
       .set({ readAt: P.stamp() });
@@ -288,10 +329,11 @@
       await batch.commit();
     }
   }
-  let receiptOff, roomPrefsOff, roomPrefs={};
+  let receiptOff;
   function open(r, messageLimit = 100, olderHeight = 0) {
-    dismissMenu();off?.();receiptOff?.();roomPrefsOff?.();roomPrefs={};
+    dismissMenu();off?.();receiptOff?.();
     active = r;
+    if (!r.channel) P.root("messages").classList.add("has-chat");
     if(r.channel){try{localStorage.setItem('985.lastChannel.'+P.uid,r.id);}catch(_){}}
     reply = "";
     const tab = r.channel ? "channels" : "messages";
@@ -299,18 +341,21 @@
     const chat = panes[tab].chat;
     chat.replaceChildren();
     head = P.el("div", "p-chat-head");
+    let seenBy = [];
     if (!r.channel) {
-      const identity=P.button("",()=> {if(r.kind==="group")groupDetails(r);else P.profile(r.memberIds.find(id=>id!==P.uid));},"p-chat-identity");
-      const labels=P.el("span");labels.append(P.el("strong","",roomTitle(r)),P.el("small","p-muted",r.kind==="group"?`${r.memberIds.length} brothers`:"View profile"));
-      identity.append(roomAvatar(r),labels);if(r.kind==="group")identity.oncontextmenu=e=>{e.preventDefault();groupDetails(r);};head.append(identity);
+      const back = P.button("", leaveRoom, "p-chat-tool p-chat-back"), other = otherMember(r);
+      back.setAttribute("aria-label", "Back to messages"); back.append(P.icon("back"));
+      const identity=P.button("",()=> {if(r.kind==="group")groupDetails(r);else P.profile(other);},"p-chat-identity");
+      const labels=P.el("span");labels.append(P.el("strong","",roomTitle(r)),P.el("small","p-muted",r.kind==="group"?`${r.memberIds.length} brothers`:""));
+      if(other)identity.dataset.person=other;
+      identity.append(roomAvatar(r),labels);if(r.kind==="group")identity.oncontextmenu=e=>{e.preventDefault();groupDetails(r);};
+      const find = P.button("", searchHistory, "p-chat-tool"), more = P.button("", () => chatMenu(more), "p-chat-tool p-chat-more");
+      find.setAttribute("aria-label", "Search this chat"); find.title = "Search this chat"; find.append(P.icon("search"));
+      more.setAttribute("aria-label", "Chat options"); more.title = "Chat options"; more.setAttribute("aria-haspopup", "menu"); more.append(P.icon("dots"));
+      head.append(back, identity, find, more);
+      receiptOff=db.collection('conversations/'+r.id+'/readReceipts').onSnapshot(s=>{seenBy=s.docs.filter(d=>d.id!==P.uid&&r.memberIds.includes(d.id)).map(d=>({uid:d.id,readAt:d.data().readAt}));drawSeen();},e=>P.error(head,e));
     } else head.append(P.el("h2", "", "# " + roomTitle(r)));
     chat.classList.toggle("p-channel-chat", !!r.channel);
-    if(!r.channel){
-      const settings=P.row(),receipt=P.el('small','p-muted');head.append(settings,receipt);
-      const ref=db.doc('chatSettings/'+P.uid+'/rooms/'+r.id);
-      roomPrefsOff=ref.onSnapshot(s=>{roomPrefs=s.data()||{};settings.replaceChildren(P.button(roomPrefs.muted?'Unmute':'Mute',()=>P.run(head,()=>ref.set({muted:!roomPrefs.muted},{merge:true}))),P.button(roomPrefs.shareReceipts?'Read receipts on':'Read receipts off',()=>P.run(head,async()=>{const enabled=!roomPrefs.shareReceipts;await ref.set({shareReceipts:enabled},{merge:true});if(!enabled)await db.doc('conversations/'+r.id+'/readReceipts/'+P.uid).delete();else await db.doc('conversations/'+r.id+'/readReceipts/'+P.uid).set({readAt:P.stamp()});})));},e=>P.error(head,e));
-      receiptOff=db.collection('conversations/'+r.id+'/readReceipts').onSnapshot(s=>{receipt.textContent=s.docs.filter(d=>d.id!==P.uid&&r.memberIds.includes(d.id)).map(d=>P.name(P.person(d.id))+' read '+P.when(d.data().readAt)).join(' · ');},e=>P.error(head,e));
-    }
     log = P.el("div", "p-chat-log");
     log.setAttribute("role", "log");
     composer = P.el("form", "p-chat-compose");
@@ -328,8 +373,7 @@
     input.wrap.className = "p-chat-input";
     input.wrap.firstChild.className = "p-sr-only";
     input.input.rows = 1;
-    input.input.placeholder =
-      "Message " + (r.channel ? "#" : "") + roomTitle(r).toLowerCase();
+    input.input.placeholder = "Message…";
     input.input.setAttribute("aria-label", "Message");
     file.wrap.hidden = true;
     const send = P.button(
@@ -341,15 +385,20 @@
     send.title = "Send message";
     send.append(P.icon("send"));
     const attach = P.button("", () => {
-      const rect=attach.getBoundingClientRect(),{menu,add}=menuAt(attach,rect.left,rect.top-(r.channel?110:65));
-      add('Upload file',()=>file.input.click());
-      if(r.channel)add('Create poll',()=>P.newPoll(r.id));
+      if (!r.channel) { file.input.click(); return; }
+      const rect=attach.getBoundingClientRect(),{menu,add}=menuAt(attach,rect.left,rect.top-110);
+      add('Photo',()=>file.input.click());
+      add('Create poll',()=>P.newPoll(r.id));
       menu.querySelector('button')?.focus();
     }, "p-compose-icon");
-    attach.setAttribute("aria-label", "Add to message");
-    attach.setAttribute("aria-haspopup", "menu");
-    attach.title = "Add to message";
-    attach.append(P.icon("plus"));
+    attach.setAttribute("aria-label", r.channel ? "Add a photo or poll" : "Add a photo");
+    if (r.channel) attach.setAttribute("aria-haspopup", "menu");
+    attach.title = attach.getAttribute("aria-label");
+    attach.append(P.icon("photo"));
+    const sticker = P.button("", () => P.stickerPicker(sticker, body => P.run(composer, () => post(crypto.randomUUID(), body))), "p-compose-icon");
+    sticker.setAttribute("aria-label", "Send a sticker");
+    sticker.title = "Send a sticker";
+    sticker.append(P.icon("sticker"));
     const emoji = P.button(
       "",
       () => P.emojiPicker(input.input, emoji),
@@ -361,7 +410,12 @@
     const attachment = P.el("div", "p-attachment");
     const photoAttachment = P.photoAttachment(composer, file.input, attachment, () => send.disabled, key);
     const bar = P.el("div", "p-compose-bar");
-    bar.append(attach, input.wrap, emoji, send);
+    // Photos and stickers show while the message is empty; typing swaps them for Send.
+    const swap = () => bar.classList.toggle("can-send", !!input.input.value.trim() || !!attachment.childElementCount);
+    input.input.addEventListener("input", swap);
+    new MutationObserver(swap).observe(attachment, { childList: true });
+    bar.append(emoji, input.wrap, attach, sticker, send);
+    swap();
     composer.append(hint, attachment, bar, file.wrap, status);
     input.input.addEventListener("input", () => {
       input.input.style.height = "auto";
@@ -373,26 +427,22 @@
         composer.requestSubmit();
       }
     });
-    const roomSearch=P.field('Search loaded messages','search');
-    roomSearch.input.oninput=()=>log.querySelectorAll('.p-message').forEach(el=>{el.hidden=!el.textContent.toLowerCase().includes(roomSearch.input.value.toLowerCase());});
-    head.append(P.button('Search',()=>{roomSearch.wrap.hidden=!roomSearch.wrap.hidden;roomSearch.input.focus();}),P.button('Jump to latest',()=>{log.scrollTop=log.scrollHeight;}));
-    roomSearch.wrap.hidden=true;
-    chat.append(head,roomSearch.wrap,log,composer);
-    let loadingOlder=false;
-    log.addEventListener('scroll',()=>{if(log.scrollTop<20&&!loadingOlder&&Object.keys(roomRows).length>=messageLimit){loadingOlder=true;open(r,messageLimit+100,log.scrollHeight);}});
     const path =
       (r.channel ? "socialChannels/" : "conversations/") + r.id + "/messages";
-    head.append(P.button('Pinned',()=>{
-      const box=P.el('div');P.dialog('Pinned messages',box);P.run(box,async()=>{const snap=await db.collection(path).where('pinned','==',true).get();snap.docs.forEach(doc=>{const m=doc.data();if(P.blocks.has(m.senderUid)&&(r.channel||r.kind==='direct'))return;box.append(P.el('strong','',m.senderName),P.text(m.body,m));if(m.photoPath)box.append(P.image(m.photoPath));});if(!box.childElementCount)box.append(P.empty('No pinned messages.'));});
-    }),P.button('Find in history',()=>{
-      const box=P.el('div'),field=P.field('Search conversation','search'),results=P.el('div'),status=P.el('p','p-muted');let rows=[],closed=false;
-      const d=P.dialog('Search message history',box);d.cleanup=()=>{closed=true;};
-      const draw=()=>{results.replaceChildren();const q=field.input.value.trim().toLowerCase();if(!q)return;rows.filter(m=>String(m.body||'').toLowerCase().includes(q)&&!(P.blocks.has(m.senderUid)&&(r.channel||r.kind==='direct'))).slice(0,100).forEach(m=>{const card=P.el('div','p-card');card.append(P.el('strong','',m.senderName),P.el('small','p-muted',P.when(m.createdAt)),P.text(m.body,m));results.append(card);});};
-      field.input.oninput=draw;box.append(field.wrap,status,results);P.run(box,async()=>{let cursor;do{let q=db.collection(path).orderBy('createdAt','desc').limit(200);if(cursor)q=q.startAfter(cursor);const page=await q.get();if(closed)return;rows.push(...page.docs.map(doc=>({id:doc.id,...doc.data()})));status.textContent='Searching '+rows.length+' messages…';draw();cursor=page.size===200?page.docs.at(-1):null;}while(cursor);status.textContent='All '+rows.length+' messages searched. Up to 100 matching results are shown.';});
-    }));
+    const cleared = r.channel ? null : clearedAt(r);
+    const roomSearch=P.field('Search loaded messages','search');
+    roomSearch.input.oninput=()=>log.querySelectorAll('.p-message').forEach(el=>{el.hidden=!el.textContent.toLowerCase().includes(roomSearch.input.value.toLowerCase());});
+    roomSearch.wrap.hidden=true;
+    if(r.channel)head.append(P.button('Search',()=>{roomSearch.wrap.hidden=!roomSearch.wrap.hidden;roomSearch.input.focus();}),P.button('Jump to latest',()=>{log.scrollTop=log.scrollHeight;}),
+      P.button('Pinned',()=>{
+      const box=P.el('div');P.dialog('Pinned messages',box);P.run(box,async()=>{const rows=await pinnedMessages();rows.forEach(m=>{box.append(P.el('strong','',m.senderName),P.text(m.body,m));if(m.photoPath)box.append(P.image(m.photoPath));});if(!rows.length)box.append(P.empty('No pinned messages.'));});
+    }),P.button('Find in history',searchHistory));
+    chat.append(head,roomSearch.wrap,log,composer);
+    let loadingOlder=false, atBottom=true;
+    log.addEventListener('scroll',()=>{atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<150;if(log.scrollTop<20&&!loadingOlder&&Object.keys(roomRows).length>=messageLimit){loadingOlder=true;open(r,messageLimit+100,log.scrollHeight);}});
     let first = true;
-    off = db
-      .collection(path)
+    const history = cleared ? db.collection(path).where("createdAt", ">", cleared) : db.collection(path);
+    off = history
       .orderBy("createdAt", "desc")
       .limit(messageLimit)
       .onSnapshot(
@@ -405,6 +455,8 @@
           let divider=false;
           const seen=P.date(reads[(r.channel?'channel-':'chat-')+r.id]?.readAt).getTime();
           if(rows.length>=messageLimit)log.append(P.button('Load older messages',()=>open(r,messageLimit+100,log.scrollHeight)));
+          const shown = [];
+          if(!r.channel&&rows.length<messageLimit)log.append(chatIntro());
           rows.forEach((m) => {
             if (P.blocks.has(m.senderUid) && (r.channel || r.kind === "direct"))
               return;
@@ -416,6 +468,7 @@
               );
             } catch {}
             if (hidden.includes(m.id)) return;
+            if (!r.channel) { shown.push(m); return; }
             if(!divider&&m.senderUid!==P.uid&&P.date(m.createdAt).getTime()>seen){log.append(P.el('p','p-unread-divider','New messages'));divider=true;}
             const c = P.el(
               "div",
@@ -472,15 +525,185 @@
             };
             log.append(c);
           });
-          if (!rows.length) log.append(P.empty("Start the conversation."));
+          if (!r.channel) drawBubbles(shown, seen);
+          else if (!rows.length) log.append(P.empty("Start the conversation."));
           if(first&&olderHeight)log.scrollTop=Math.max(1,log.scrollHeight-olderHeight);
           else if (first || nearBottom) log.scrollTop = log.scrollHeight;
           roomSearch.input.oninput();
+          if (pendingJump) { const id = pendingJump; pendingJump = ""; showMessage(id); }
           first = false;
           read().catch((e) => P.error(head, e));
         },
         (e) => P.error(chat, e),
       );
+    function chatIntro() {
+      const box = P.el("div", "p-chat-intro"), person = P.person(otherMember(r));
+      box.append(roomAvatar(r), P.el("h2", "", roomTitle(r)),
+        P.el("p", "p-muted", r.kind === "group" ? `${r.memberIds.length} brothers` : [[person?.firstName, person?.lastName].filter(Boolean).join(" "), person?.chapter].filter(Boolean).join(" · ")),
+        r.kind === "group" ? P.button("Group details", () => groupDetails(r)) : P.button("View profile", () => P.profile(otherMember(r))));
+      return box;
+    }
+    const sentAt = m => m.createdAt ? P.date(m.createdAt) : new Date();
+    function sentLabel(date) {
+      const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+      if (date.toDateString() === new Date().toDateString()) return time;
+      if (Date.now() - date < 6 * 86400000) return date.toLocaleDateString(undefined, { weekday: "short" }) + " " + time;
+      return date.toLocaleDateString(undefined, { month: "numeric", day: "numeric", year: "2-digit" }) + ", " + time;
+    }
+    const onlyEmoji = text => /^[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\ufe0f\s]+$/u.test(text) && [...text].length <= 12;
+    // Messages in a row from one person join up; an hour's gap starts a new time label.
+    function drawBubbles(rows, seen) {
+      const joins = (a, b) => a && b && a.senderUid === b.senderUid && Math.abs(sentAt(b) - sentAt(a)) < 600000;
+      let divider = false;
+      rows.forEach((m, i) => {
+        const mine = m.senderUid === P.uid, starts = !joins(rows[i - 1], m), ends = !joins(m, rows[i + 1]);
+        if (!i || sentAt(m) - sentAt(rows[i - 1]) > 3600000) log.append(P.el("p", "p-dm-time", sentLabel(sentAt(m))));
+        if (!divider && !mine && sentAt(m).getTime() > seen) { log.append(P.el("p", "p-unread-divider", "New messages")); divider = true; }
+        const row = P.el("div", "p-dm" + (mine ? " mine" : "") + (starts ? " starts" : "") + (ends ? " ends" : "")), body = P.el("div", "p-dm-body");
+        row.dataset.id = m.id;
+        if (!mine) {
+          const side = P.button("", () => P.profile(m.senderUid), "p-dm-avatar");
+          if (ends) { side.setAttribute("aria-label", "View " + (m.senderName || "brother") + "’s profile"); side.append(P.avatar(P.person(m.senderUid) || { pledgeName: m.senderName })); }
+          else side.disabled = true;
+          row.append(side);
+        }
+        body.title = sentAt(m).toLocaleString();
+        // Screen readers get the sender and time that the layout shows by position.
+        body.append(P.el("span", "p-sr-only", (mine ? "You" : m.senderName || "Brother") + ", " + sentLabel(sentAt(m)) + ": "));
+        if (r.kind === "group" && starts && !mine) body.append(P.el("small", "p-dm-name", P.name(P.person(m.senderUid) || { pledgeName: m.senderName })));
+        if (m.replyToID) {
+          const from = roomRows[m.replyToID], quote = P.button("", () => from && showMessage(from.id), "p-dm-quote");
+          quote.append(P.el("small", "", from ? "Reply to " + (from.senderUid === P.uid ? "you" : from.senderName) : "Reply"), P.el("span", "", from ? from.body || "Photo" : "An earlier message"));
+          body.append(quote);
+        }
+        if (m.photoPath) {
+          const img = P.image(m.photoPath, "p-dm-photo");
+          img.loading = "eager";
+          img.onclick = () => P.expand(m.photoPath);
+          img.onload = () => { if (atBottom) log.scrollTop = log.scrollHeight; };
+          body.append(img);
+        }
+        const sticker = P.sticker(m.body);
+        if (sticker) body.append(sticker);
+        else if (m.body) { const text = P.text(m.body, m); text.classList.add(onlyEmoji(m.body) ? "p-dm-emoji" : "p-dm-bubble"); body.append(text); }
+        if (m.sharedPostID) body.append(P.button("View shared post", () => P.openPost(m.sharedPostID), "p-dm-bubble p-dm-post"));
+        const counts = {};
+        Object.values(m.reactions || {}).filter(Boolean).forEach(e => (counts[e] = (counts[e] || 0) + 1));
+        if (Object.keys(counts).length) {
+          const pills = P.el("div", "p-dm-reactions");
+          Object.entries(counts).forEach(([emoji, n]) => pills.append(P.button(emoji + (n > 1 ? " " + n : ""), () => showReactions(m, emoji), "p-dm-reaction")));
+          body.append(pills);
+        }
+        if (m.editedAt || m.pinned) body.append(P.el("small", "p-dm-note", [m.pinned && "Pinned", m.editedAt && "Edited"].filter(Boolean).join(" · ")));
+        const tools = P.el("div", "p-dm-tools");
+        const answer = P.button("", () => replyTo(m), "p-dm-tool"), more = P.button("", e => menu(m, e), "p-dm-tool");
+        answer.setAttribute("aria-label", "Reply"); answer.title = "Reply"; answer.append(P.icon("reply"));
+        more.setAttribute("aria-label", "Message options"); more.title = "Message options"; more.append(P.icon("dots"));
+        tools.append(answer, more);
+        row.append(body, tools);
+        body.ondblclick = e => { if (!e.target.closest("button,img")) react(m, "❤️"); };
+        body.oncontextmenu = e => { e.preventDefault(); menu(m, e); };
+        log.append(row);
+      });
+      drawSeen();
+    }
+    // "Seen" sits under your newest message, for members who share read receipts.
+    function drawSeen() {
+      log.querySelector(".p-dm-seen")?.remove();
+      const last = log.lastElementChild, m = last?.classList.contains("mine") ? roomRows[last.dataset.id] : null;
+      if (!m?.createdAt) return;
+      const readers = seenBy.filter(s => P.date(s.readAt) >= P.date(m.createdAt));
+      if (!readers.length) return;
+      log.append(P.el("p", "p-dm-seen", r.kind === "group" ? "Seen by " + readers.map(s => P.name(P.person(s.uid))).join(", ") : "Seen"));
+      if (atBottom) log.scrollTop = log.scrollHeight;
+    }
+    function replyTo(m) {
+      reply = m.id;
+      hint.replaceChildren(P.row(P.el("span", "p-reply", "Replying to " + (m.senderUid === P.uid ? "yourself" : m.senderName)), P.button("Cancel", () => { reply = ""; hint.replaceChildren(); })));
+      input.input.focus();
+    }
+    function showMessage(id) {
+      const row = log.querySelector('[data-id="' + CSS.escape(id) + '"]');
+      if (!row) return false;
+      atBottom = false;
+      row.scrollIntoView({ block: "center" });
+      row.classList.add("is-found");
+      setTimeout(() => row.classList.remove("is-found"), 1800);
+      return true;
+    }
+    const readable = m => !(P.blocks.has(m.senderUid) && (r.channel || r.kind === "direct")) && (!cleared || P.date(m.createdAt) > P.date(cleared));
+    async function pinnedMessages() {
+      const snap = await db.collection(path).where("pinned", "==", true).get();
+      return snap.docs.map(doc => ({ id: doc.id, ...doc.data() })).filter(readable);
+    }
+    function searchHistory() {
+      const box = P.el("div", "p-find"), field = P.field("Search messages", "search"), results = P.el("div", "p-find-results"), note = P.el("p", "p-muted");
+      const d = P.popup(r.channel ? "Search message history" : "Search chat", box, "p-find-dialog");
+      let rows = [], pinned = [], loading = null, closed = false;
+      d.cleanup = () => { closed = true; };
+      field.input.placeholder = "Search"; field.wrap.classList.add("p-inbox-search"); field.wrap.prepend(P.icon("search"));
+      // The whole history is read only once someone actually searches.
+      const load = () => loading ||= (async () => {
+        let cursor;
+        do {
+          let q = history.orderBy("createdAt", "desc").limit(200);
+          if (cursor) q = q.startAfter(cursor);
+          const page = await q.get();
+          if (closed) return;
+          rows.push(...page.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+          draw();
+          cursor = page.size === 200 ? page.docs.at(-1) : null;
+          note.textContent = cursor ? "Searching " + rows.length + " messages…" : "";
+        } while (cursor);
+      })().catch(e => { loading = null; throw e; });
+      const go = m => P.run(box, async () => {
+        if (r.channel) return;
+        if (showMessage(m.id)) { d.close(); return; }
+        await load();
+        const at = rows.findIndex(x => x.id === m.id);
+        if (closed || at < 0) return;
+        d.closeNow(); pendingJump = m.id; open(r, Math.max(messageLimit, at + 30));
+      });
+      function draw() {
+        const q = field.input.value.trim().toLowerCase();
+        const list = q ? rows.filter(m => String(m.body || "").toLowerCase().includes(q) && readable(m)).slice(0, 100) : pinned;
+        results.replaceChildren();
+        if (!q && pinned.length) results.append(P.el("h3", "", "Pinned"));
+        list.forEach(m => {
+          const b = P.button("", () => go(m), "p-find-result"), text = P.el("span");
+          text.append(P.el("strong", "", m.senderUid === P.uid ? "You" : m.senderName), P.el("span", "", m.body || "Photo"));
+          b.append(P.avatar(P.person(m.senderUid) || { pledgeName: m.senderName }), text, P.el("small", "", sentLabel(sentAt(m))));
+          results.append(b);
+        });
+        if (q && !list.length && !note.textContent) results.append(P.empty("No messages found."));
+      }
+      field.input.oninput = () => { if (field.input.value.trim() && !loading) { note.textContent = "Searching…"; P.run(box, load); } draw(); };
+      box.append(field.wrap, note, results);
+      field.input.focus();
+      P.run(box, async () => { pinned = await pinnedMessages(); if (!closed) draw(); });
+    }
+    function chatMenu(anchor) {
+      const rect = anchor.getBoundingClientRect(), prefs = chatPrefs[r.id] || {}, ref = db.doc("chatSettings/" + P.uid + "/rooms/" + r.id);
+      const { menu, add } = menuAt(anchor, rect.right - 240, rect.bottom + 6), name = roomTitle(r);
+      menu.classList.add("p-chat-options");
+      add(prefs.muted ? "Unmute" : "Mute", () => P.run(head, async () => { await ref.set({ muted: !prefs.muted }, { merge: true }); P.toast(prefs.muted ? "Chat unmuted" : "Chat muted"); }));
+      add("Read receipts: " + (prefs.shareReceipts ? "On" : "Off"), () => P.run(head, async () => {
+        const enabled = !prefs.shareReceipts, mine = db.doc("conversations/" + r.id + "/readReceipts/" + P.uid);
+        await ref.set({ shareReceipts: enabled }, { merge: true });
+        if (enabled) await mine.set({ readAt: P.stamp() }); else await mine.delete();
+        P.toast("Read receipts " + (enabled ? "on" : "off"));
+      }));
+      const other = otherMember(r);
+      if (other) add("Block", () => P.askTo({ title: "Block " + name + "?", label: "Block",
+        text: "You won’t see their posts or direct messages, and neither of you can message the other. You can unblock them in Settings.",
+        run: async () => { await db.doc("blocks/" + P.uid + "/members/" + other).set({ createdAt: P.stamp() }); leaveRoom(); P.toast(name + " is blocked"); } })).classList.add("is-danger");
+      add("Report", () => P.reportChat(name, Object.values(roomRows).filter(m => m.senderUid !== P.uid && readable(m)).slice(-5).reverse()
+        .map(m => ({ path: path + "/" + m.id, text: (r.kind === "group" ? m.senderName + ": " : "") + (m.body || "Photo") })))).classList.add("is-danger");
+      add("Delete chat", () => P.askTo({ title: "Delete chat?", label: "Delete",
+        text: "This clears the chat for you on the portal. " + (other ? name + " keeps" : "Everyone else keeps") + " their copy, and the chat comes back if there’s a new message.",
+        run: async () => { await ref.set({ clearedAt: P.stamp() }, { merge: true }); leaveRoom(); P.toast("Chat deleted"); } })).classList.add("is-danger");
+      menu.querySelector("button").focus();
+    }
     function showReactions(message, selected = "") {
       const box=P.el("div"),filters=P.row(),people=P.el("div","p-suggestions"),controls=P.row();
       people.style.maxHeight="min(50vh, 360px)";people.style.overflowY="auto";
@@ -537,20 +760,7 @@
       box.append(emojis);
       const actions = P.el("div", "p-suggestions");
       actions.append(
-        P.button("Reply", () => {
-          reply = m.id;
-          hint.replaceChildren(
-            P.row(
-              P.el("span", "p-reply", "Replying to " + m.senderName),
-              P.button("Cancel", () => {
-                reply = "";
-                hint.replaceChildren();
-              }),
-            ),
-          );
-          d.close();
-          input.input.focus();
-        }),
+        P.button("Reply", () => { d.close(); replyTo(m); }),
         P.button("Copy", () =>
           P.run(box, async () => {
             await navigator.clipboard.writeText(m.body);
@@ -606,48 +816,40 @@
       d.cleanup=()=>window.removeEventListener("resize",place);
       navigator.vibrate?.(10);
     }
+    async function post(id, body, photo) {
+      const ref = db.doc(path + "/" + id);
+      if ((await ref.get()).exists) return;
+      const photoPath = photo ? await P.upload(photo, (r.channel ? "channelPhotos/" : "chatPhotos/") + r.id + "/" + id + "/" + P.uid + ".jpg", status) : "";
+      atBottom = true;
+      await ref.set({
+        senderUid: P.uid,
+        senderName: P.name(P.me),
+        body,
+        photoPath,
+        createdAt: P.stamp(),
+        reactions: {},
+        replyToID: reply,
+        ...(P.sticker(body) ? {} : P.mentions(input.input)),
+      });
+      reply = "";
+      hint.replaceChildren();
+    }
     let requestID;
     composer.onsubmit = (e) => {
       e.preventDefault();
       P.run(composer, async () => {
         const body = input.input.value.trim();
         if (!body && !photoAttachment.file)
-          throw Error("Type a message or choose a photo.");
+          return;
         send.disabled = true;
         requestID = requestID || crypto.randomUUID();
         try {
-          const ref = db.doc(path + "/" + requestID);
-          if (!(await ref.get()).exists) {
-            let photoPath = "";
-            if (photoAttachment.file)
-              photoPath = await P.upload(
-                photoAttachment.file,
-                (r.channel ? "channelPhotos/" : "chatPhotos/") +
-                  r.id +
-                  "/" +
-                  requestID +
-                  "/" +
-                  P.uid +
-                  ".jpg",
-                status,
-              );
-            await ref.set({
-              senderUid: P.uid,
-              senderName: P.name(P.me),
-              body,
-              photoPath,
-              createdAt: P.stamp(),
-              reactions: {},
-              replyToID: reply,
-              ...P.mentions(input.input),
-            });
-          }
+          await post(requestID, body, photoAttachment.file);
           requestID = null;
           input.input.value = "";
           photoAttachment.clear();
           input.input.style.height = "auto";
-          reply = "";
-          hint.replaceChildren();
+          swap();
           localStorage.removeItem(key);localStorage.removeItem(key+".mentions");
           status.textContent = "";
         } finally {
@@ -803,11 +1005,11 @@
   P.ready(() => {
     for (const kind of ["messages", "channels"]) window.NAP_ROUTES.register(kind, id => {
       if (!panes[kind] || !P.accessReady) return false;
-      if (!id) { if(active) {off?.(); receiptOff?.(); roomPrefsOff?.(); active=null;} panes[kind].chat.replaceChildren(kind === "messages" ? messagesWelcome() : P.empty("Choose a conversation.")); return; }
+      if (!id) { if(active) {off?.(); receiptOff?.(); active=null;} if(kind === "messages") P.root(kind).classList.remove("has-chat"); panes[kind].chat.replaceChildren(kind === "messages" ? messagesWelcome() : P.empty("Choose a conversation.")); return; }
       const room = (kind === "channels" ? channels() : conversations).find(r => r.id === id);
-      if (kind === "messages" && !conversationsLoaded) return false;
+      if (kind === "messages" && !(conversationsLoaded && prefsLoaded)) return false;
       if (!room || (room.kind === "direct" && room.memberIds.some(uid => P.blocks.has(uid)))) {
-        off?.(); receiptOff?.(); roomPrefsOff?.(); active=null;
+        off?.(); receiptOff?.(); active=null; if(kind === "messages") P.root(kind).classList.remove("has-chat");
         panes[kind].chat.replaceChildren(P.empty("This conversation is unavailable to your account.")); return;
       }
       open(room);
@@ -850,7 +1052,7 @@
       (rows) => {
         conversations = rows;
         conversationsLoaded = true;
-        if(active&&!active.channel&&!rows.some(r=>r.id===active.id)){off?.();receiptOff?.();roomPrefsOff?.();active=null;panes.messages.chat.replaceChildren(P.empty("You are no longer a member of this conversation."));}
+        if(active&&!active.channel&&!rows.some(r=>r.id===active.id)){off?.();receiptOff?.();active=null;P.root("messages").classList.remove("has-chat");panes.messages.chat.replaceChildren(P.empty("You are no longer a member of this conversation."));}
         if(active&&!active.channel){const current=rows.find(r=>r.id===active.id);if(current){active={...active,...current};const label=head?.querySelector(".p-chat-identity strong");if(label)label.textContent=roomTitle(current);const avatar=head?.querySelector(".p-chat-identity > span:first-child");if(avatar)avatar.replaceWith(roomAvatar(current));}}
 
         for(const [id,unsubscribe] of previewListeners)if(!rows.some(r=>r.id===id)){unsubscribe();previewListeners.delete(id);delete previews[id];}
@@ -859,7 +1061,7 @@
           const unsubscribe=db.collection("conversations/"+r.id+"/messages").orderBy("createdAt","desc").limit(1).onSnapshot(snapshot=>{
             const doc=snapshot.docs[0], m=doc?.data();
             let hidden=[];try{hidden=JSON.parse(localStorage.getItem("985.hidden."+P.uid+".conversations/"+r.id+"/messages")||"[]");}catch{}
-            previews[r.id]=m && !hidden.includes(doc.id) ? {messageID:doc.id,lastSenderUid:m.senderUid,lastMessage:(m.senderUid===P.uid?"You: ":"")+(m.body || (m.photoPath?"Sent a photo":m.sharedPostID?"Shared a post":"New message")),lastMessageAt:m.createdAt} : {};
+            previews[r.id]=m && !hidden.includes(doc.id) ? {messageID:doc.id,lastSenderUid:m.senderUid,lastMessage:(m.senderUid===P.uid?"You: ":"")+((P.sticker(m.body) ? "Sent a sticker" : m.body) || (m.photoPath?"Sent a photo":m.sharedPostID?"Shared a post":"New message")),lastMessageAt:m.createdAt} : {};
             lists();
           },()=>{});
           previewListeners.set(r.id,unsubscribe);P.listeners.push(unsubscribe);
@@ -867,6 +1069,15 @@
         lists();
       },
     );
+    P.watch(db.collection("chatSettings/" + P.uid + "/rooms"), rows => {
+      // A deletion being saved has no server time yet. Treat it as "just now".
+      chatPrefs = Object.fromEntries(rows.map(r => [r.id, r.clearedAt === null ? {...r, clearedAt: new Date()} : r]));
+      prefsLoaded = true; lists();
+    }, P.root("messages"), () => { prefsLoaded = true; lists(); });
+    const refreshPresence = setInterval(drawPresence, 30000);
+    document.addEventListener("visibilitychange", syncPresence);
+    document.addEventListener("nap:tab-changed", syncPresence);
+    P.listeners.push(() => { clearInterval(refreshPresence); document.removeEventListener("visibilitychange", syncPresence); document.removeEventListener("nap:tab-changed", syncPresence); presenceListeners.forEach(stop => stop()); presenceListeners.clear(); chatPrefs = {}; prefsLoaded = false; });
     P.watch(db.collection('channelNotificationSettings').where('uid','==',P.uid),rows=>{channelPreferences=Object.fromEntries(rows.map(r=>[r.roomID,r.mode]));lists();},P.root('channels'));
     P.watch(db.collection("channelMutes/" + P.uid + "/rooms"), (rows) => {
       mutes = new Set(rows.map((r) => r.id));
@@ -1030,7 +1241,7 @@
   });
   document.addEventListener("nap:tab-changed", (e) => {
     if (active && e.detail.tab !== (active.channel ? "channels" : "messages")) {
-      off?.();receiptOff?.();roomPrefsOff?.();
+      off?.();receiptOff?.();
       off = null;
       active = null;
     }

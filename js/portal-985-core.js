@@ -49,6 +49,10 @@
       search: "M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0M20 20l-4.6-4.6",
       compose: "M12 4H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-5M18.4 2.9a1.9 1.9 0 0 1 2.7 2.7L12.4 14.3 9 15l.7-3.4z",
       send: "M22 2 9 15M22 2l-7 20-6-7-7-6z",
+      dots: "M5 12h.01M12 12h.01M19 12h.01",
+      back: "M15 5l-7 7 7 7",
+      reply: "M9 7l-5 5 5 5M4 12h10a6 6 0 0 1 6 6v1",
+      sticker: "M13 21H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v6zM13 21v-4a4 4 0 0 1 4-4h4M8.5 8.5h.01M14.5 8.5h.01M8 12.5c1 1.4 2.4 2 4 1.8",
       photo: "M3 3h18v18H3zM3 16l6-6 5 5 3-3 4 4M8 7h.01",
       smile:
         "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 9h.01M16 9h.01M7 14c2 5 8 5 10 0",
@@ -61,37 +65,6 @@
     p.setAttribute("d", paths[name] || paths.plus);
     s.append(p);
     return s;
-  };
-  let closeEmoji = () => {};
-  P.emojiPicker = (input, anchor = input) => {
-    const alreadyOpen = anchor.getAttribute("aria-expanded") === "true";
-    closeEmoji(); if (alreadyOpen) return;
-    const start = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? start;
-    const box = P.el("div", "p985 p-emoji-popover"), grid = P.el("div", "p-emoji-grid");
-    box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Choose an emoji");
-    box.append(P.el("span", "p-emoji-heading", "Emoji"), grid);
-    (anchor.closest("dialog") || document.body).append(box);
-    if (box.showPopover) { box.setAttribute("popover", "manual"); box.showPopover(); }
-    anchor.setAttribute("aria-expanded", "true");
-    const close = () => { box.remove(); anchor.setAttribute("aria-expanded", "false"); document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", key); window.removeEventListener("resize", close); document.removeEventListener("scroll", scroll, true); };
-    const outside = e => { if (!box.contains(e.target) && !anchor.contains(e.target)) close(); };
-    const scroll = e => { if (!box.contains(e.target)) close(); };
-    const key = e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); anchor.focus(); } };
-    closeEmoji = close;
-    ["😀","😂","🥹","😎","🤝","❤️","🔥","🎉","👍","🙏","💪","👀","💯","🎂","🫡","😭","😮","😡","🙌","✅","🐐","📣","🏆","🎮"].forEach(emoji => {
-      grid.append(P.button(emoji, () => {
-        input.value = input.value.slice(0, start) + emoji + input.value.slice(end);
-        input.dispatchEvent(new Event("input", {bubbles:true})); close(); input.focus(); input.setSelectionRange(start + emoji.length, start + emoji.length);
-      }, "p-emoji"));
-    });
-    const rect = anchor.getBoundingClientRect(), width = Math.min(280, window.innerWidth - 16);
-    box.style.width = width + "px";
-    box.style.left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)) + "px";
-    const height = box.getBoundingClientRect().height;
-    box.style.top = Math.max(8, rect.top >= height + 16 ? rect.top - height - 8 : Math.min(rect.bottom + 8, window.innerHeight - height - 8)) + "px";
-    document.addEventListener("pointerdown", outside, true); document.addEventListener("keydown", key);
-    window.addEventListener("resize", close); document.addEventListener("scroll", scroll, true);
-    grid.firstElementChild?.focus({preventScroll:true});
   };
   P.row = (...els) => {
     const e = P.el("div", "p-row");
