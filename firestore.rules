@@ -159,7 +159,19 @@ service cloud.firestore {
       // just the gallery entry (download URL + who/when).
       match /media/{mediaId} {
         allow read: if isSignedIn();
-        allow create: if isSignedIn() && request.resource.data.uploadedByUid == request.auth.uid;
+        // Create is as tightly validated as update: an exact field allow-list,
+        // the uploader's own uid, a server timestamp, and bounded strings — so
+        // a member can't store junk, oversized data, or arbitrary extra fields.
+        allow create: if isSignedIn() && request.resource.data.uploadedByUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['type','url','storagePath','thumbUrl','thumbStoragePath','fileName','uploadedByUid','uploadedByName','createdAt'])
+          && request.resource.data.type in ['image','video']
+          && request.resource.data.url is string && request.resource.data.url.size() <= 2000
+          && request.resource.data.storagePath is string && request.resource.data.storagePath.size() <= 500
+          && (request.resource.data.thumbUrl == null || (request.resource.data.thumbUrl is string && request.resource.data.thumbUrl.size() <= 2000))
+          && (request.resource.data.thumbStoragePath == null || (request.resource.data.thumbStoragePath is string && request.resource.data.thumbStoragePath.size() <= 500))
+          && request.resource.data.fileName is string && request.resource.data.fileName.size() <= 300
+          && request.resource.data.uploadedByName is string && request.resource.data.uploadedByName.size() <= 200
+          && request.resource.data.createdAt == request.time;
         allow update: if isSignedIn() && (resource.data.uploadedByUid == request.auth.uid || isAdmin())
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['caption','taggedUids','updatedAt'])
           && request.resource.data.caption is string && request.resource.data.caption.size() <= 1000
@@ -205,7 +217,18 @@ service cloud.firestore {
 
       match /photos/{photoId} {
         allow read: if isSignedIn();
-        allow create: if isSignedIn() && request.resource.data.uploadedByUid == request.auth.uid;
+        // Create is validated to the same standard as update (field allow-list,
+        // own uid, server timestamp, bounded strings) so a member can't store
+        // junk, oversized data, or arbitrary extra fields on a photo doc.
+        allow create: if isSignedIn() && request.resource.data.uploadedByUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['url','storagePath','thumbUrl','thumbStoragePath','fileName','uploadedByUid','uploadedByName','createdAt'])
+          && request.resource.data.url is string && request.resource.data.url.size() <= 2000
+          && request.resource.data.storagePath is string && request.resource.data.storagePath.size() <= 500
+          && (request.resource.data.thumbUrl == null || (request.resource.data.thumbUrl is string && request.resource.data.thumbUrl.size() <= 2000))
+          && (request.resource.data.thumbStoragePath == null || (request.resource.data.thumbStoragePath is string && request.resource.data.thumbStoragePath.size() <= 500))
+          && request.resource.data.fileName is string && request.resource.data.fileName.size() <= 300
+          && request.resource.data.uploadedByName is string && request.resource.data.uploadedByName.size() <= 200
+          && request.resource.data.createdAt == request.time;
         allow update: if isSignedIn() && (resource.data.uploadedByUid == request.auth.uid || get(/databases/$(database)/documents/galleryAlbums/$(albumId)).data.createdByUid == request.auth.uid || isAdmin())
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['caption','taggedUids','updatedAt'])
           && request.resource.data.caption is string && request.resource.data.caption.size() <= 1000
