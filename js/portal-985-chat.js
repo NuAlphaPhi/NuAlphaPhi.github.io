@@ -12,21 +12,30 @@
     mutes = new Set(),
     channelPreferences = {},
     reads = {},
+    readsLoaded = false,
     items = [];
   let loadActivity, historyStarted = false, moreActivity = true;
   const panes = {};
   let conversationsLoaded = false;
   const channelStreams = new Map(), channelUnread = {};
+  const UNREAD_LIMIT = 100;
+  // A read marker being saved has no server time yet. Treat it as "just now",
+  // otherwise the channel looks unread since the account was created.
+  function readMarkers(rows, now = new Date()) {
+    return Object.fromEntries(rows.map(r => [r.id, r.readAt ? r : {...r, readAt: now}]));
+  }
   function syncChannelUnread() {
-    const rooms = P.uid && P.accessReady ? channels() : [];
+    // Wait for the read markers, or every channel's history is requested first.
+    const rooms = P.uid && P.accessReady && readsLoaded ? channels() : [];
     for (const [id, stream] of channelStreams) if (!rooms.some(r=>r.id===id)) { stream.off(); channelStreams.delete(id); delete channelUnread[id]; }
     rooms.forEach(r=>{
       const since = reads["channel-"+r.id]?.readAt || P.me.createdAt || new Date(0);
       const key = P.date(since).getTime();
-      if(channelStreams.get(r.id)?.key===key)return;
+      // An open stream already covers everything after a later read marker.
+      if(channelStreams.get(r.id)?.key<=key)return;
       channelStreams.get(r.id)?.off();
       const stream={key,off:()=>{}};channelStreams.set(r.id,stream);
-      stream.off=db.collection("socialChannels/"+r.id+"/messages").where("createdAt",">",since).orderBy("createdAt","desc").onSnapshot(snapshot=>{
+      stream.off=db.collection("socialChannels/"+r.id+"/messages").where("createdAt",">",since).orderBy("createdAt","desc").limit(UNREAD_LIMIT).onSnapshot(snapshot=>{
         if(channelStreams.get(r.id)!==stream)return;
         channelUnread[r.id]=snapshot.docs.map(d=>({id:d.id,...d.data()}));lists();
       },()=>{if(channelStreams.get(r.id)!==stream)return;delete channelUnread[r.id];lists();});
@@ -244,12 +253,15 @@
   async function read() {
     if (!active || document.hidden || window.napCurrentTab !== (active.channel ? "channels" : "messages")) return;
     const room = active;
-    if(!room.channel && roomPrefs.shareReceipts)await db.doc('conversations/'+room.id+'/readReceipts/'+P.uid).set({readAt:P.stamp()});
     const key = (room.channel ? "channel-" : "chat-") + room.id;
+    const pending = items.filter((i) => i.roomID === room.id && !i.read);
+    // Reactions, edits and tab switches redraw the room without adding anything to read.
+    const newest = Math.max(0, ...Object.values(roomRows).filter(m => m.senderUid !== P.uid).map(m => P.date(m.createdAt).getTime()));
+    if (reads[key]?.readAt && newest <= P.date(reads[key].readAt).getTime() && !pending.length) return;
+    if(!room.channel && roomPrefs.shareReceipts)await db.doc('conversations/'+room.id+'/readReceipts/'+P.uid).set({readAt:P.stamp()});
     await db
       .doc("roomReads/" + P.uid + "/rooms/" + key)
       .set({ readAt: P.stamp() });
-    const pending = items.filter((i) => i.roomID === room.id && !i.read);
     for (let start = 0; start < pending.length; start += 400) {
       const batch = db.batch();
       pending.slice(start, start + 400).forEach((i) =>
@@ -827,17 +839,28 @@
       lists();
     });
     P.watch(db.collection("roomReads/" + P.uid + "/rooms"), (rows) => {
-      reads = Object.fromEntries(rows.map((r) => [r.id, r]));
+      reads = readMarkers(rows);
+      readsLoaded = true;
       syncChannelUnread();
-      lists();
+      if (sharedForms.length) mergeActivity(); else lists();
     });
     // Subscribe only to unread activity. Fetch history when the bell opens.
     const activity = db.collection("activity/" + P.uid + "/items");
     const history = new Map();
-    let unread = [], cursor, paging = false, alive = true;
+    let unread = [], cursor, paging = false, alive = true, sharedForms = window.NAP_SHARED_FORMS || [];
+    // "A form was shared with you", built from the forms this brother can open.
+    const formAlerts = () => sharedForms.filter(f => f.collaboratorShares?.[P.uid]?.at).map(f => {
+      const share = f.collaboratorShares[P.uid], id = "form-" + f.id;
+      return {id, sharedFormID:f.id, actor:share.byUid, title:P.name(P.person(share.byUid)) + " shared a form with you", body:f.title || "Untitled form",
+        createdAt:share.at, read:P.date(share.at) <= P.date(reads[id]?.readAt)};
+    });
+    const formsChanged = event => { if (alive) { sharedForms = event.detail; mergeActivity(); } };
+    document.addEventListener("p985:form-shares", formsChanged);
+    P.listeners.push(() => document.removeEventListener("p985:form-shares", formsChanged));
     function mergeActivity() {
       const merged = new Map(history);
       for (const row of unread) merged.set(row.id, row);
+      if (readsLoaded) for (const alert of formAlerts()) merged.set(alert.id, alert);
       items = [...merged.values()].sort((a,b)=>P.date(b.createdAt)-P.date(a.createdAt));
       P.activity = items;
       document.dispatchEvent(new Event("p985:activity"));
@@ -871,10 +894,11 @@
       } finally { paging = false; }
     };
     P.listeners.push(()=>{alive=false;history.clear();items=[];P.activity=[];historyStarted=false;moreActivity=true;loadActivity=null;});
-    P.listeners.push(()=>{for(const stream of channelStreams.values())stream.off();channelStreams.clear();for(const id of Object.keys(channelUnread))delete channelUnread[id];});
+    P.listeners.push(()=>{readsLoaded=false;for(const stream of channelStreams.values())stream.off();channelStreams.clear();for(const id of Object.keys(channelUnread))delete channelUnread[id];});
     syncChannelUnread();lists();restoreChannel();
   });
   document.addEventListener("p985:inbox-preferences",()=>notifications());
+  const markFormAlert = i => db.doc("roomReads/" + P.uid + "/rooms/" + i.id).set({ readAt: P.stamp() });
   let notificationFilter="all";
   function notifications() {
     const list = document.getElementById("notificationList"),
@@ -895,7 +919,7 @@
     }
     const mark=P.button('Mark all read',()=>P.run(list,async()=>{
       mark.disabled=true;
-      try { const pending=items.filter(i=>!i.read);for(let n=0;n<pending.length;n+=400){const batch=db.batch();pending.slice(n,n+400).forEach(i=>batch.update(db.doc('activity/'+P.uid+'/items/'+i.id),{read:true}));await batch.commit();} }
+      try { await Promise.all(items.filter(i=>!i.read&&i.sharedFormID).map(markFormAlert));const pending=items.filter(i=>!i.read&&!i.sharedFormID);for(let n=0;n<pending.length;n+=400){const batch=db.batch();pending.slice(n,n+400).forEach(i=>batch.update(db.doc('activity/'+P.uid+'/items/'+i.id),{read:true}));await batch.commit();} }
       finally {mark.disabled=false;}
     }),'p-notification-mark');
     mark.disabled=!items.some(i=>!i.read);toolbar.append(filters,mark);list.append(toolbar);
@@ -904,10 +928,11 @@
         "",
         () =>
           P.run(list, async () => {
-            await db
+            await (i.sharedFormID ? markFormAlert(i) : db
               .doc("activity/" + P.uid + "/items/" + i.id)
-              .update({ read: true });
-            if(i.formID)P.go("forms");
+              .update({ read: true }));
+            if(i.sharedFormID)window.napOpenFormResponses(i.sharedFormID);
+            else if(i.formID)P.go("forms");
             else if (i.reportID) P.reviewReports();
             else if (i.eventID) P.openEvent(i.eventID);
             else if (i.postID) P.openPost(i.postID);

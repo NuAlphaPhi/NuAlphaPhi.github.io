@@ -94,11 +94,13 @@
     });};
   }
   P.ready(()=>{
-    const uid=P.uid,ref=db.collection('portalSessions').doc(),start=Date.now();let lastAction=start,lastSent=0,stopped=false,lastUsage=0;
+    // One record per brother, reused by every tab and visit, so old ones never pile up.
+    // It isn't deleted on sign-out: the 2-minute check above already drops it.
+    const uid=P.uid,ref=db.collection('portalSessions').doc(P.uid),start=Date.now();let lastAction=start,lastSent=0,stopped=false,lastUsage=0;
     const activity=()=>{lastAction=Date.now();};
     const beat=()=>{if(stopped||P.uid!==uid||!P.accessReady||document.visibilityState==='hidden')return;if(Date.now()-lastUsage>900000){lastUsage=Date.now();P.call('recordPlatformUsage',{platform:'web'}).catch(()=>{lastUsage=0;});}const data={uid,lastSeenAt:P.stamp()};if(lastAction>lastSent)data.lastActiveAt=P.stamp();const sent=lastAction;ref.set(data,{merge:true}).then(()=>{lastSent=Math.max(lastSent,sent);}).catch(()=>{});};
     ['pointerdown','keydown','touchstart','scroll'].forEach(e=>document.addEventListener(e,activity,{passive:true,capture:true}));
     document.addEventListener('visibilitychange',beat);const timer=setInterval(beat,45000);beat();
-    P.listeners.push(()=>{stopped=true;clearInterval(timer);ref.delete().catch(()=>{});document.removeEventListener('visibilitychange',beat);['pointerdown','keydown','touchstart','scroll'].forEach(e=>document.removeEventListener(e,activity,true));});
+    P.listeners.push(()=>{stopped=true;clearInterval(timer);document.removeEventListener('visibilitychange',beat);['pointerdown','keydown','touchstart','scroll'].forEach(e=>document.removeEventListener(e,activity,true));});
   });
 })();

@@ -2,8 +2,6 @@
   "use strict";
   const P = P985;
   let stats = {},
-    limit = 20,
-    off,
     sort = "latest", feedMode = "all";
   const feedSeen = {}, feedReadPending = {}, moreControls = {};
   let feedLoading = true, feedHasMore = true;
@@ -14,9 +12,62 @@
       button.classList.toggle("is-complete", !feedLoading && !feedHasMore);
     });
   }
-  let latestPosts=[],pinnedPosts=[],issues=[];
+  const PAGE = 20, RANKED = 100;
+  let latestPosts=[],pinnedPosts=[],issues=[],rankedPosts=[];
+  const olderPosts = new Map(), rankedLoaded = new Set();
+  let cursor = null;
+  let nextEventID='',nextStatus,stopNext=null;
+  const RSVP={going:'Going',maybe:'Maybe',busy:'Not going',waitlist:'Waitlisted'};
+  // Older and ranked copies are not all live, so apply this brother's own changes to them.
+  function patchPost(id, change) {
+    const apply = p => p.id === id ? { ...p, ...change } : p;
+    if (change) {
+      rankedPosts = rankedPosts.map(apply);
+      if (olderPosts.has(id)) olderPosts.set(id, apply(olderPosts.get(id)));
+    } else {
+      rankedPosts = rankedPosts.filter(p => p.id !== id); olderPosts.delete(id);
+      latestPosts = latestPosts.filter(p => p.id !== id); pinnedPosts = pinnedPosts.filter(p => p.id !== id);
+    }
+    mergePosts();
+  }
+  // Follow counts only for posts on screen, in groups. Firestore allows 30 IDs per query.
+  const statWanted = new Set(), statQueue = new Set();
+  let statTimer = null;
+  function wantStats(id) {
+    if (!id || statWanted.has(id)) return;
+    statWanted.add(id); statQueue.add(id);
+    if (statTimer === null) statTimer = setTimeout(flushStats, 0);
+  }
+  function flushStats() {
+    statTimer = null;
+    const ids = [...statQueue]; statQueue.clear();
+    if (!P.uid) { ids.forEach(id => statWanted.delete(id)); return; }
+    for (let i = 0; i < ids.length; i += 30)
+      P.watch(db.collection("postStatistics").where(firebase.firestore.FieldPath.documentId(), "in", ids.slice(i, i + 30)), rows => {
+        rows.forEach(r => { stats[r.id] = r; showCounts(r.id); });
+        if (sort !== "latest") renderLists();
+      });
+  }
+  function showCounts(id) {
+    const likes = Math.max(0, Number(stats[id]?.likeCount) || 0), total = Math.max(0, Number(stats[id]?.replyCount) || 0);
+    document.querySelectorAll("[data-like-count]").forEach(b => { if (b.dataset.likeCount === id) b.textContent = String(likes); });
+    document.querySelectorAll("[data-comment-post]").forEach(b => {
+      if (b.dataset.commentPost !== id) return;
+      b.querySelector(".p-comment-count").textContent = String(total);
+      b.setAttribute("aria-label", `View comments (${total})`);
+    });
+  }
+  // Whether this brother liked a post, shared by every copy of its card.
+  const liked = new Map();
+  function showLiked(id) {
+    document.querySelectorAll("[data-like-post]").forEach(b => { if (b.dataset.likePost === id) paintLike(b, id); });
+  }
+  function paintLike(button, id) {
+    button.classList.toggle("selected", !!liked.get(id));
+    button.setAttribute("aria-pressed", String(!!liked.get(id)));
+  }
   P.mergeIssues = rows => { issues = rows; mergePosts(); };
-  function mergePosts(){P.posts=[...new Map([...latestPosts,...pinnedPosts,...issues].map(p=>[p.id,p])).values()];render();}
+  function mergePosts(){P.posts=[...new Map([...rankedPosts,...olderPosts.values(),...latestPosts,...pinnedPosts,...issues].map(p=>[p.id,p])).values()];render();}
   function feedBadges() {
     if(!P.uid)return;
     for(const tab of ["home","announcements"]){
@@ -54,20 +105,33 @@
     b.append(s);
     return b;
   }
-  P.poll = async (id, root) => {
+  // Redraw every open copy of a poll after this brother changes it.
+  function refreshPoll(id) {
+    document.querySelectorAll("[data-poll]").forEach(box => {
+      if (box.dataset.poll === id) P.poll(id, box.parentNode, box);
+    });
+  }
+  // Votes from other brothers appear when Home is reopened.
+  let pollsAt = Date.now();
+  document.addEventListener("nap:tab-changed", e => {
+    if (e.detail.tab !== "home" || Date.now() - pollsAt < 60000) return;
+    pollsAt = Date.now();
+    new Set([...(lists.home?.querySelectorAll("[data-poll]") || [])].map(b => b.dataset.poll)).forEach(refreshPoll);
+  });
+  P.poll = async (id, root, previous) => {
     try {
       const snap = await db.doc("polls/" + id).get();
       if (!snap.exists) return;
       const d = snap.data();
       const vote = await db.doc("polls/"+id+"/votes/"+P.uid).get();
       const box = P.el("div", "p-card");
+      box.dataset.poll = id;
       box.append(P.el("h3", "", d.question));
       d.options.forEach((t, i) => {
         const b = P.button((vote.data()?.option===i?"✓ ":"")+t + " · " + Math.round((d.counts[i] || 0)/Math.max(1,d.total)*100)+"% · " + (d.counts[i] || 0), () =>
           P.run(box, async () => {
             await P.call("pollAction", { action: "vote", id, option: i });
-            box.remove();
-            P.poll(id, root);
+            refreshPoll(id);
           }),
         );
         b.disabled =
@@ -79,8 +143,9 @@
         P.el("small", "", d.total + " votes" + (d.closed ? " · Closed" : "")),
       );
       if(d.closesAt)box.append(P.el('small','p-muted','Closes '+P.when(d.closesAt)));
-      if(!d.closed && (d.creator===P.uid || P.me.isAdmin))box.append(P.button('Close voting',()=>P.run(box,async()=>{await P.call('pollAction',{action:'close',id});box.remove();P.poll(id,root);})));
-      root.append(box);
+      if(!d.closed && (d.creator===P.uid || P.me.isAdmin))box.append(P.button('Close voting',()=>P.run(box,async()=>{await P.call('pollAction',{action:'close',id});refreshPoll(id);})));
+      if (previous) previous.replaceWith(box);
+      else root.append(box);
     } catch (e) {
       P.error(root, e);
     }
@@ -220,7 +285,10 @@
         await refreshLike();
       }),
     );
+    like.dataset.likePost = post.id;
+    wantStats(post.id);
     const count = P.button(String(stats[post.id]?.likeCount || 0), () => showPostLikes(post), "p-action");
+    count.dataset.likeCount = post.id;
     count.title = "See who liked this post";
     count.setAttribute("aria-label", "See who liked this post");
     const likeGroup = P.el("div", "p-post-like-group");
@@ -229,10 +297,11 @@
     likeGroup.append(like, count);
     async function refreshLike() {
       const d = await db.doc("forumPosts/" + post.id + "/likes/" + P.uid).get();
-      like.classList.toggle("selected", d.exists);
-      like.setAttribute("aria-pressed", String(d.exists));
+      liked.set(post.id, d.exists);
+      paintLike(like, post.id); showLiked(post.id);
     }
-    refreshLike().catch(() => {});
+    if (liked.has(post.id)) paintLike(like, post.id);
+    else refreshLike().catch(() => {});
     const reply = action("reply", "View comments", () => {
       if (post.eventID) P.openEvent(post.eventID);
       else if (detail)
@@ -274,9 +343,9 @@
     if(post.authorUid===P.uid && !post.eventID && !post.pollID)menu.append(P.button('Edit post',()=>{
       d.close();
       const f=P.field('Post','textarea',post.body),box=P.el('div');f.input.maxLength=2000;
-      box.append(f.wrap,P.button('Save changes',()=>P.run(box,async()=>{await P.call('portalAction',{action:'editPost',id:post.id,body:f.input.value});editDialog.close();P.toast('Post updated');})));const editDialog=P.dialog('Edit post',box);
+      box.append(f.wrap,P.button('Save changes',()=>P.run(box,async()=>{await P.call('portalAction',{action:'editPost',id:post.id,body:f.input.value});patchPost(post.id,{body:f.input.value.trim()});editDialog.close();P.toast('Post updated');})));const editDialog=P.dialog('Edit post',box);
     }));
-    if(P.me.isAdmin && post.kind==='announcement')menu.append(P.button(post.pinned?'Unpin announcement':'Pin announcement',()=>P.run(menu,async()=>{await P.call('portalAction',{action:'pinPost',id:post.id,pinned:!post.pinned});d.close();P.toast(post.pinned?'Announcement unpinned':'Announcement pinned',()=>P.call('portalAction',{action:'pinPost',id:post.id,pinned:!!post.pinned}));})));
+    if(P.me.isAdmin && post.kind==='announcement')menu.append(P.button(post.pinned?'Unpin announcement':'Pin announcement',()=>P.run(menu,async()=>{await P.call('portalAction',{action:'pinPost',id:post.id,pinned:!post.pinned});patchPost(post.id,{pinned:!post.pinned});d.close();P.toast(post.pinned?'Announcement unpinned':'Announcement pinned',()=>P.call('portalAction',{action:'pinPost',id:post.id,pinned:!!post.pinned}).then(()=>patchPost(post.id,{pinned:!!post.pinned})));})));
 
             menu.append(P.button("View likes", () => { d.close(); showPostLikes(post); }));
             menu.append(P.button("Report post", () => { d.close(); P.reportContent("forumPosts/" + post.id); }));
@@ -287,6 +356,7 @@
                   P.run(menu, async () => {
                     if (await P.confirm("Delete this post for everyone?")) {
                       await db.doc("forumPosts/" + post.id).delete();
+                      patchPost(post.id);
                       d.close();
                     }
                   }),
@@ -602,8 +672,33 @@
     };
     return form;
   }
-  const lists = {};
+  const lists = {}, cards = { home: new Map(), announcements: new Map() };
+  // Everything a card shows except its counts, which update in place.
+  function cardKey(post) {
+    const person = id => { const b = P.person(id); return b && [P.name(b), b.firstName, b.lastName, b.avatarPath, String(b.photoDataUrl || "").length, b.isAdmin]; };
+    return JSON.stringify([post, person(post.authorUid), (post.mentionIds || []).map(person), P.me.isAdmin === true]);
+  }
+  // Reuse unchanged cards and move only what needs to move.
+  function fillList(kind, list, posts, message) {
+    const old = cards[kind], next = new Map();
+    const nodes = posts.map(post => {
+      const key = cardKey(post), known = old.get(post.id);
+      const entry = known?.key === key ? known : { key, node: P.postCard(post) };
+      next.set(post.id, entry);
+      return entry.node;
+    });
+    cards[kind] = next;
+    if (!nodes.length) { list.replaceChildren(P.empty(message)); return; }
+    const keep = new Set(nodes);
+    for (const child of [...list.childNodes]) if (!keep.has(child)) child.remove();
+    nodes.forEach((node, i) => { if (list.childNodes[i] !== node) list.insertBefore(node, list.childNodes[i] || null); });
+  }
   function render() {
+    renderLists();
+    updates();
+    document.dispatchEvent(new Event("p985:posts"));
+  }
+  function renderLists() {
     for (const kind of ["home", "announcements"]) {
       const list = lists[kind];
       if (!list) continue;
@@ -614,6 +709,11 @@
       );
       if(kind==='home' && feedMode==='you')posts=posts.filter(p=>p.pinned||p.authorUid===P.uid||p.chapter===P.me.chapter||p.mentionIds?.includes(P.uid)||p.mentionChapters?.includes(P.me.chapter));
       const order=kind==='home'?sort:'latest',now=Date.now();
+      // Posts fetched only for ranking would leave gaps in a chronological feed.
+      if(order==='latest'||order==='activity'){
+        const inFeed=new Set([...olderPosts.keys(),...[...latestPosts,...pinnedPosts,...issues].map(p=>p.id)]);
+        posts=posts.filter(p=>inFeed.has(p.id));
+      }
       if(order.startsWith('top-')){
         const start=new Date();start.setHours(0,0,0,0);
         if(order==='top-week')start.setDate(start.getDate()-start.getDay());
@@ -640,16 +740,8 @@
             ),
       );
       posts.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned));
-      list.replaceChildren(...posts.map((p) => P.postCard(p)));
-      if (!posts.length)
-        list.append(
-          P.empty(
-            kind === "home" ? "Be the first to post." : "No announcements yet.",
-          ),
-        );
+      fillList(kind, list, posts, kind === "home" ? "Be the first to post." : "No announcements yet.");
     }
-    updates();
-    document.dispatchEvent(new Event("p985:posts"));
   }
   P.ready(() => {
     P.watch(db.collection('forumPosts').where('pinned','==',true),rows=>{pinnedPosts=rows;mergePosts();});
@@ -683,7 +775,7 @@
         const sortChoices=[['latest','Latest'],['activity','Recent activity'],['relevant','Relevant'],['top-today','Top today'],['top-week','Top this week'],['top-month','Top this month'],['top','Top all time']];
         const sortMenu=P.el('details','p-sort-picker'),sortLabel=P.el('summary','',new Map(sortChoices).get(sort)),sortOptions=P.el('div','p-sort-options');
         sortLabel.setAttribute('aria-label','Sort posts');sortMenu.append(sortLabel,sortOptions);
-        sortChoices.forEach(([value,label])=>{const option=P.button(label,()=>{sort=value;if((sort.startsWith("top")||sort==="relevant")&&feedHasMore){limit=Number.MAX_SAFE_INTEGER;subscribe();}sortLabel.textContent=label;sortMenu.open=false;for(const b of sortOptions.children)b.setAttribute('aria-pressed',String(b.dataset.sort===value));render();sortLabel.focus();},'p-sort-option');option.dataset.sort=value;option.setAttribute('aria-pressed',String(sort===value));sortOptions.append(option);});
+        sortChoices.forEach(([value,label])=>{const option=P.button(label,()=>{sort=value;loadRanked();sortLabel.textContent=label;sortMenu.open=false;for(const b of sortOptions.children)b.setAttribute('aria-pressed',String(b.dataset.sort===value));render();sortLabel.focus();},'p-sort-option');option.dataset.sort=value;option.setAttribute('aria-pressed',String(sort===value));sortOptions.append(option);});
         r.querySelector('.p-header').append(sortMenu);
         const modes=P.el('div','p-feed-switch');modes.setAttribute('role','group');modes.setAttribute('aria-label','Feed');
         [['all','All brothers'],['you','For you']].forEach(([value,label])=>{const b=P.button(label,()=>{feedMode=value;for(const tab of modes.children)tab.setAttribute('aria-pressed',String(tab.dataset.mode===value));render();},'p-feed-switch__tab');b.dataset.mode=value;b.setAttribute('aria-pressed',String(feedMode===value));modes.append(b);});r.append(modes);
@@ -710,34 +802,33 @@
       lists[kind] = P.el("div");
       moreControls[kind] = P.button("Loading posts…", () => {
         if(feedLoading || !feedHasMore) return;
-        limit += 20;
-        subscribe();
+        loadOlder();
       }, "p-feed-more");
       r.append(lists[kind], moreControls[kind]);
       updateMore();
     }
-    P.watch(db.collection("postStatistics"), (rows) => {
-      stats = Object.fromEntries(rows.map((r) => [r.id, r]));
-      render();
-      document.querySelectorAll("[data-comment-post]").forEach(button => {
-        const total = Math.max(0, Number(stats[button.dataset.commentPost]?.replyCount) || 0);
-        button.querySelector(".p-comment-count").textContent = String(total);
-        button.setAttribute("aria-label", `View comments (${total})`);
-      });
-    });
     subscribe();
     const id = new URLSearchParams(location.search).get("post");
     if (id) P.openPost(id);
   });
-  let statusGeneration=0;
+  // Follow this brother's own RSVP for the next event, instead of asking the server on every update.
+  function followNext(id){
+    if(id===nextEventID)return;
+    stopNext?.();stopNext=null;nextEventID=id;nextStatus=undefined;
+    if(!id)return;
+    const show=status=>{if(id!==nextEventID)return;nextStatus=status||'';personalStatus();};
+    stopNext=db.doc('appEvents/'+id+'/attendees/'+P.uid).onSnapshot(s=>show(s.exists?s.data().status:''),()=>{P.event('attendance',id).then(own=>show(own.status)).catch(()=>{});});
+    P.listeners.push(stopNext);
+  }
   function personalStatus(){
     const strip=document.getElementById('p985-personal-status');if(!strip)return;
-    const run=++statusGeneration,unread=(P.activity||[]).filter(i=>!i.read&&!P.blocks.has(i.actor)).length;
+    const unread=(P.activity||[]).filter(i=>!i.read&&!P.blocks.has(i.actor)).length;
     strip.replaceChildren();strip.hidden=false;
     if(unread)strip.append(P.button(unread+' new update'+(unread===1?'':'s'),()=>document.getElementById('notificationBellBtn').click(),'p-home-status__link'));
     else strip.append(P.el('span','p-home-status__caught-up','You’re all caught up'));
     const next=(P.events||[]).filter(e=>e.status==='published'&&P.date(e.start)>new Date()).sort((a,b)=>P.date(a.start)-P.date(b.start))[0];
-    if(next){const b=P.button(next.title,()=>P.openEvent(next.id),'p-home-status__event');b.title=next.title;strip.append(b);P.event('attendance',next.id).then(own=>{if(run===statusGeneration){b.replaceChildren(P.el('span','p-home-status__event-name',next.title),P.el('span','p-home-status__rsvp',({going:'Going',maybe:'Maybe',busy:'Not going',waitlist:'Waitlisted'})[own.status]||'RSVP'));}}).catch(()=>{});}
+    followNext(next?.id||'');
+    if(next){const b=P.button(next.title,()=>P.openEvent(next.id),'p-home-status__event');b.title=next.title;if(nextStatus!==undefined)b.replaceChildren(P.el('span','p-home-status__event-name',next.title),P.el('span','p-home-status__rsvp',RSVP[nextStatus]||'RSVP'));strip.append(b);}
 
   }
   document.addEventListener('p985:activity',personalStatus);
@@ -868,20 +959,72 @@
     );
   }
   document.addEventListener("p985:events", updates);
-  document.addEventListener("p985:people", updates);
+  document.addEventListener("p985:people", () => { renderLists(); updates(); });
+  function newestFirst() { return db.collection("forumPosts").orderBy("createdAt", "desc"); }
+  function oldest(rows) { return rows.reduce((last, p) => p.createdAt && (!last || P.date(p.createdAt) < P.date(last.createdAt)) ? p : last, null); }
+  // The live first page. Posts pushed off its end by newer ones stay in the feed.
   function subscribe() {
     P.feedComplete = false;
     feedLoading = true; updateMore();
-    off?.();
-    off = P.watch(
-      limit===Number.MAX_SAFE_INTEGER?db.collection("forumPosts").orderBy("createdAt","desc"):db.collection("forumPosts").orderBy("createdAt", "desc").limit(limit),
-      (rows) => {
-        feedLoading = false; feedHasMore = rows.length >= limit; updateMore();
-        latestPosts = rows;
-        P.feedComplete = !feedHasMore;
-        mergePosts();
-      },
-    );
+    let first = true;
+    P.watch(newestFirst().limit(PAGE), rows => {
+      if (first) { first = false; feedLoading = false; feedHasMore = rows.length >= PAGE; P.feedComplete = !feedHasMore; updateMore(); }
+      const kept = new Set(rows.map(p => p.id)), end = rows.length >= PAGE ? oldest(rows) : null;
+      for (const p of latestPosts) if (!kept.has(p.id)) {
+        if (end && p.createdAt && P.date(p.createdAt) < P.date(end.createdAt)) olderPosts.set(p.id, p);
+        else { olderPosts.delete(p.id); rankedPosts = rankedPosts.filter(x => x.id !== p.id); }
+      }
+      latestPosts = rows;
+      mergePosts();
+    });
+  }
+  // Each older page is fetched once and then only its changes are delivered.
+  function loadOlder() {
+    const from = cursor || oldest(latestPosts);
+    if (!from) return;
+    feedLoading = true; updateMore();
+    let shown = [], first = true;
+    P.watch(newestFirst().startAfter(from.createdAt).limit(PAGE), rows => {
+      const kept = new Set(rows.map(p => p.id));
+      shown.forEach(id => { if (!kept.has(id)) olderPosts.delete(id); });
+      rows.forEach(p => olderPosts.set(p.id, p));
+      shown = [...kept];
+      if (first) { first = false; feedLoading = false; cursor = oldest(rows) || from; feedHasMore = rows.length >= PAGE; P.feedComplete = !feedHasMore; updateMore(); }
+      mergePosts();
+    });
+  }
+  // Ranked views need more than the first page, but never the whole history.
+  async function loadRanked() {
+    if (P.feedComplete || !(sort === "relevant" || sort.startsWith("top")) || rankedLoaded.has(sort)) return;
+    const want = sort;
+    rankedLoaded.add(want);
+    try {
+      let rows;
+      const posts = s => s.docs.map(d => ({ ...d.data(), id: d.id }));
+      if (want === "top") {
+        const top = await db.collection("postStatistics").orderBy("likeCount", "desc").limit(RANKED).get();
+        const ids = top.docs.map(d => d.id), groups = [];
+        top.docs.forEach(d => { stats[d.id] = { ...d.data(), id: d.id }; });
+        for (let i = 0; i < ids.length; i += 30) groups.push(db.collection("forumPosts").where(firebase.firestore.FieldPath.documentId(), "in", ids.slice(i, i + 30)).get());
+        rows = (await Promise.all(groups)).flatMap(posts);
+      } else {
+        let query = newestFirst();
+        if (want !== "relevant") {
+          const start = new Date(); start.setHours(0, 0, 0, 0);
+          if (want === "top-week") start.setDate(start.getDate() - start.getDay());
+          if (want === "top-month") start.setDate(1);
+          query = query.where("createdAt", ">=", start);
+        }
+        rows = posts(await (want === "relevant" ? query.limit(RANKED) : query).get());
+      }
+      const known = new Set(rankedPosts.map(p => p.id));
+      rankedPosts = [...rankedPosts, ...rows.filter(p => !known.has(p.id))];
+      rows.forEach(p => wantStats(p.id));
+      mergePosts();
+    } catch (e) {
+      rankedLoaded.delete(want);
+      P.error(P.root("home"), e);
+    }
   }
   document.addEventListener('click',e=>{document.querySelectorAll('.p-sort-picker[open]').forEach(d=>{if(!d.contains(e.target))d.open=false;});});
   document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.p-sort-picker[open]').forEach(d=>{d.open=false;d.querySelector('summary').focus();});});

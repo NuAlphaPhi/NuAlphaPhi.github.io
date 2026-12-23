@@ -25,6 +25,12 @@ test('new portal modules initialize against the actual page markup',()=>{
  assert.ok(c.document.getElementById('p985-event-detail'));
  assert.equal(c.P985.searchButton().getAttribute('aria-label'),'Search the portal');
 });
+test('the feed starts when sign-in finished before its script loaded',()=>{
+ const c=setup(),P=c.P985,q={where(){return this;},orderBy(){return this;},limit(){return this;},doc(){return this;}};
+ c.db.collection=c.db.doc=()=>q;P.uid='me';c.URLSearchParams=URLSearchParams;let watched=0;P.watch=()=>{watched++;return()=>{};};
+ P.mentionPicker=()=>{};P.photoAttachment=()=>({clear(){}});P.searchButton=()=>P.el('button');c.window.napHomeScroll=()=>{};
+ assert.doesNotThrow(()=>vm.runInContext(fs.readFileSync('js/portal-985-feed.js','utf8'),c));assert.ok(watched>=4);
+});
 test('attendee export neutralizes spreadsheet formulas and quotes fields',()=>{
  const c=setup();vm.runInContext(fs.readFileSync('js/portal-985-experience.js','utf8'),c);
  assert.equal(c.P985.csv([['=SUM(1,2)','Name "A"']]),'"\'=SUM(1,2)","Name ""A"""');
