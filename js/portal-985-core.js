@@ -195,7 +195,7 @@
   // Group by feature, never by member, document ID or contents.
   const deliveries = new Map();
   P.readDiagnostics = () => Object.fromEntries(deliveries);
-  P.watch = (query, fn, root) => {
+  P.watch = (query, fn, root, failed) => {
     const off = query.onSnapshot(
       (s) => {
         if (s.metadata?.fromCache === false && !s.metadata.hasPendingWrites) {
@@ -211,7 +211,7 @@
               : null,
         );
       },
-      (e) => P.error(root || P.root("home"), e),
+      (e) => { failed?.(e); P.error(root || P.root("home"), e); },
     );
     P.listeners.push(off);
     return off;
