@@ -1,7 +1,7 @@
 (function () {
   "use strict";
   const P = P985;
-  document.addEventListener("p985:roster",()=>{ if(["Roster discrepancies","Statistics","Leadership","Newly Crossed","Class leadership requests","Alumni advisors"].includes(section) && P.me.isAdmin) render(); });
+  document.addEventListener("p985:roster",()=>{ if(["Roster discrepancies","Statistics","Leadership","Newly Crossed","Class leadership requests"].includes(section) && P.me.isAdmin) render(); });
   document.addEventListener("p985:platform-usage",()=>{if(section==="Statistics"&&P.me.isAdmin)render();});
   let accounts = [], sessions = [], presenceError = false;
   let reports = [];
@@ -44,11 +44,13 @@
     } else c.append(P.el("small", "p-muted", "Only the account owner can change this position because it grants admin access."));
     return c;
   }
+  // Registering can draw the page at once when sign-in has already finished.
+  let applicationTab = null, approvalSearch = "";
+  let stopSessions;
   P.ready(() => window.NAP_ROUTES.register("admin", id => {
     section = window.NAP_ROUTES.sections.find(s => window.NAP_ROUTES.slug(s) === id) || "Applications";
     render();
   }));
-  let applicationTab = null, approvalSearch = "";
   P.reviewApplications = () => {
     applicationTab = null;
     approvalSearch = "";
@@ -56,7 +58,6 @@
     window.napSetTab("admin", "admin", window.NAP_ROUTES.options("admin","applications"));
     render();
   };
-  let stopSessions;
   function render() {
     const viewingStats = P.me.isAdmin && window.napCurrentTab === "admin" && section === "Statistics";
     if (!viewingStats && stopSessions) {
@@ -70,7 +71,7 @@
     document.getElementById("adminNavBtn").hidden = !P.me.isAdmin;
     if (window.napCurrentTab !== "admin") return;
     if (P.me.isAdmin &&
-        ["Roster discrepancies","Statistics","Leadership","Newly Crossed","Class leadership requests","Alumni advisors"].includes(section)) P.ensureRoster?.();
+        ["Roster discrepancies","Statistics","Leadership","Newly Crossed","Class leadership requests"].includes(section)) P.ensureRoster?.();
     // Keep open pickers, search and in-flight requests alive across unrelated snapshots.
     const pendingCounts={'Applications':apps.filter(a=>['pending','hold'].includes(a.status)).length,'Content reports':reports.filter(r=>r.status==='open').length,'Events':(P.events||[]).filter(e=>e.status==='pending').length,'Announcements':announcementRequests.filter(r=>r.status==='pending').length};
     const active = P.root("admin")?.querySelector(".p-admin-content");
@@ -112,7 +113,6 @@
             "Leadership",
             "Pledging",
             "Actives & alumni",
-            "Alumni advisors",
             "Admins",
             "Activity",
             "Statistics",
@@ -125,7 +125,7 @@
     window.NAP_ROUTES.adminSection = window.NAP_ROUTES.slug(section);
 
     tabs.setAttribute('aria-label','Administration sections');
-    for(const [label,sections] of [['Review',['Class leadership requests','Applications','Content reports','Events','Announcements']],['People',['Discord Links','Accounts','Roster links','Leadership','Pledging','Actives & alumni','Alumni advisors','Admins']],['Records',['Newly Crossed','Statistics','Roster discrepancies','Activity']]]){
+    for(const [label,sections] of [['Review',['Class leadership requests','Applications','Content reports','Events','Announcements']],['People',['Discord Links','Accounts','Roster links','Leadership','Pledging','Actives & alumni','Admins']],['Records',['Newly Crossed','Statistics','Roster discrepancies','Activity']]]){
       const available=sections.filter(t=>options.includes(t));if(!available.length)continue;
       const group=P.el('div','p-admin-nav-group');group.append(P.el('h2','',label));
       available.forEach(t=>{const button=P.button('',()=>{section=t;render();window.napSetTab("admin", "admin", window.NAP_ROUTES.options("admin",window.NAP_ROUTES.slug(t)));},'p-admin-nav-item');button.append(P.el('span','',t));if(pendingCounts[t])button.append(P.el('span','p-admin-nav-count',pendingCounts[t]));if(section===t)button.setAttribute('aria-current','page');group.append(button);});tabs.append(group);
@@ -359,52 +359,6 @@
         const grid = group(content, chapter + " Chapter", "Two pledge master positions.");
         [1,2].forEach(n => grid.append(seatCard("master-" + chapter + "-" + n, "Pledge Master " + n, chapter)));
       });
-    }
-    if (section === "Alumni advisors") {
-      for (const [prefix, label] of [
-        ...(section === "Leadership" ? [["intern-", "National Interns"]] : [["advisor-", "Alumni Advisors"]]),
-      ]) {
-        const c = P.el("div", "p-card");
-        c.append(
-          P.el("h3", "", label),
-          P.button("Add", () =>
-            choose(
-              label,
-              async (uid) =>
-                P.call("manageLeadership", {
-                  action: "assign",
-                  slot: prefix + uid,
-                  uid,
-                  expectedUid: slots[prefix + uid] || "",
-                }),
-              prefix === "advisor-"
-                ? (b) => b.membershipStanding !== "active"
-                : () => true,
-              true,
-            ),
-          ),
-        );
-        Object.entries(slots)
-          .filter(([s]) => s.startsWith(prefix))
-          .forEach(([s, uid]) =>
-            c.append(
-              P.row(
-                P.author(uid),
-                P.button("Remove", () =>
-                  P.run(c, () =>
-                    P.call("manageLeadership", {
-                      action: "assign",
-                      slot: s,
-                      uid: "",
-                      expectedUid: uid,
-                    }),
-                  ),
-                ),
-              ),
-            ),
-          );
-        content.append(c);
-      }
     }
     if (section === "Actives & alumni") {
       const chapter=P.select('Chapter',['All chapters',...P.chapters],selectedChapter),filter=P.select('Show',[['all','All statuses'],['','Untagged'],['active','Active'],['alumni','Alumni']],standingFilter),search=P.field('Search brothers','search',rosterSearch),summary=P.el('p','p-muted'),list=P.el('div','p-admin-roster');
