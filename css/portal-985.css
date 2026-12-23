@@ -1532,31 +1532,17 @@ button.p-chapter-person:hover { background:var(--grey-50); }
 }
 
 /* A compact inbox with member identities shared with the app. */
-.p-messages-page > .p-header { margin-bottom:20px; }
 .p-messages-page .p-chat-layout { grid-template-columns:310px minmax(0,1fr); gap:0; border:1px solid var(--grey-200); border-radius:18px; overflow:hidden; height:calc(100dvh - 215px); }
 .p-inbox { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--grey-200); background:var(--portal-card); }
-.p-inbox-tools { padding:16px; display:grid; gap:14px; border-bottom:1px solid var(--grey-200); }
-.p-inbox-tools .p-field { margin:0; }
-.p-inbox-tools input { width:100%; box-sizing:border-box; }
-.p-inbox-tools label > span { font-size:.75rem; }
 .p-messages-page .p-room-list { padding:8px; gap:4px; }
 .p-room-list .p-conversation { display:flex; align-items:center; gap:12px; padding:14px 10px; width:100%; border-radius:12px; color:var(--black); }
 .p-conversation > .p-avatar { width:46px; height:46px; flex-shrink:0; }
 .p-conversation-text { flex:1; min-width:0; display:grid; gap:5px; }
-.p-conversation-top { display:flex; gap:8px; align-items:center; justify-content:space-between; }
-.p-conversation-top strong,.p-conversation-preview { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.p-conversation-top strong { font-size:.92rem; }
-.p-conversation-top time { font-size:.65rem; color:var(--grey-400); flex-shrink:0; }
-.p-conversation-preview { color:var(--grey-400); font-size:.78rem; }
 .p-chat-avatars { width:46px; height:46px; flex-shrink:0; position:relative; display:inline-block; }
 .p-chat-avatars .p-avatar { width:32px; height:32px; font-size:.65rem; border:2px solid var(--portal-card); position:absolute; top:0; left:0; }
 .p-chat-avatars .p-avatar:nth-child(2) { top:16px; left:16px; }
 .p-unread-dot { width:7px; height:7px; border-radius:50%; background:#cf6689; flex-shrink:0; }
 .p-messages-page .p-chat { border:0; border-radius:0; }
-.p-chat-welcome { margin:auto; text-align:center; padding:30px; max-width:400px; }
-.p-chat-welcome > svg { width:48px; height:48px; color:#c56c8a; margin-bottom:20px; }
-.p-chat-welcome h2 { font-size:1.4rem; margin:0 0 10px; }
-.p-chat-welcome p { font-size:.9rem; line-height:1.6; margin-bottom:22px; }
 .p-chat-identity { display:flex; align-items:center; gap:12px; border:0; background:none; color:inherit; text-align:left; cursor:pointer; }
 .p-chat-identity > span:last-child { display:grid; gap:4px; }
 .p-chat-identity small { font-size:.75rem; }
