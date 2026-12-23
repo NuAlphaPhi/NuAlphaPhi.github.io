@@ -335,7 +335,7 @@
 .p-poll-dialog > .p-row:first-child .p-btn{font-size:12px;padding:7px 11px}
 .p-poll-editor .p-field{margin:0 0 18px}.p-poll-editor label,.p-poll-label{display:block;font-size:12px;font-weight:600;margin-bottom:8px}
 .p-poll-editor input{box-sizing:border-box;min-width:0;width:100%;padding:10px 12px;border:1px solid var(--grey-200);border-radius:8px;background:var(--white);color:var(--black);font:inherit;font-size:13px}
-.p-poll-options{display:grid;gap:9px}.p-poll-option{display:grid;grid-template-columns:20px minmax(0,1fr) 28px;gap:8px;align-items:center}
+.p-poll-options{display:grid;gap:9px}.p-poll-options > .p-poll-option{display:grid;grid-template-columns:20px minmax(0,1fr) 28px;gap:8px;align-items:center}
 .p-poll-number{font-size:11px;color:var(--grey-500);text-align:center}.p-poll-remove{border:0;padding:4px;font-size:20px;background:transparent}.p-poll-remove:disabled{opacity:.2}
 .p-poll-add{font-size:12px;margin:10px 0 18px;padding:7px 10px}.p-poll-settings{border-top:1px solid var(--grey-200);padding:14px 0;font-size:12px}.p-poll-settings summary{cursor:pointer;color:var(--grey-500)}.p-poll-settings .p-field{margin:14px 0 0}
 .p-poll-footer{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--grey-200);padding-top:16px}.p-poll-footer .p-btn{padding:9px 15px;font-size:13px}
