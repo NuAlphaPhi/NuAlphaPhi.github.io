@@ -620,6 +620,8 @@
       window.napSaveButtonStart(submitBtn, isEdit ? "Saving…" : "Creating…");
 
       if (isEdit) {
+        /* A brother's edit goes back for approval; admin edits stay live. */
+        if (!isAdmin) payload.approved = false;
         writePromise = db.collection("events").doc(currentEditEventId).update(payload);
       } else {
         payload.photoDataUrl = pendingEventPhotoDataUrl || "";
@@ -641,7 +643,7 @@
                 "\n\nRSVP in the portal: https://nualphaphi.com/portal"
             );
           }
-          window.napSaveButtonDone(submitBtn, { savedLabel: isEdit || isAdmin ? "Saved" : "Sent for Approval" });
+          window.napSaveButtonDone(submitBtn, { savedLabel: isAdmin ? "Saved" : "Sent for Approval" });
           window.setTimeout(function () {
             formModal.close();
           }, 550);

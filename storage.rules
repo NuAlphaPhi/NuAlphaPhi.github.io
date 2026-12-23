@@ -101,7 +101,7 @@ function socialChannel(room) {
     || (g.get('chapter', '') != '' && (
       room == 'chapter-' + g.chapter
       || (active && room == 'chapter-actives-' + g.chapter)
-      || (!active && room == 'chapter-alumni-' + g.chapter)))
+      || (g.get('status', '') == 'alumni' && room == 'chapter-alumni-' + g.chapter)))
     || (g.get('term', '') in ['fall','spring','summer'] && g.get('year', '') != '' && room == 'pbs-' + g.term + '-' + g.year)
     || (room == 'leadership' && circleRole(g, ['president','nationalBoard','nationalIntern']))
     || (room == 'nationals' && circleRole(g, ['nationalBoard']))
@@ -109,7 +109,7 @@ function socialChannel(room) {
     || (room == 'alumni-advisors' && circleRole(g, ['alumniAdvisor','nationalBoard','nationalIntern']))
     || (room == 'pledge-leadership' && circleRole(g, ['pledgeMaster','pledgeWarden']))
     || (room == 'actives' && active)
-    || (room == 'alumni' && !active)
+    || (room == 'alumni' && g.get('status', '') == 'alumni')
   );
 }
     function socialConversation(room) {

@@ -70,16 +70,18 @@ service cloud.firestore {
 
     // Announcements go through admin approval: non-admins can only create with
     // approved == false (a pending request), admins create approved == true
-    // directly. Only admins may ever change the approved field — an author
-    // editing their own post can touch anything except it.
+    // directly. Only admins can approve. When an author edits their own post it
+    // must go back to approved == false, so approved text can't be swapped out.
+    // The field is required: a missing value would be shown as approved.
     match /announcements/{id} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && request.resource.data.authorUid == request.auth.uid
-        && (request.resource.data.get('approved', false) == false || (request.resource.data.get('approved', false) == true && isAdmin()));
+        && (request.resource.data.approved == false || (request.resource.data.approved == true && isAdmin()));
       allow update: if isSignedIn() && (
         isAdmin()
         || (resource.data.authorUid == request.auth.uid
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['approved','authorUid','createdByUid']))
+          && request.resource.data.approved == false
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['authorUid','createdByUid']))
       );
       allow delete: if isSignedIn() && (resource.data.authorUid == request.auth.uid || isAdmin());
 
@@ -104,11 +106,12 @@ service cloud.firestore {
     match /events/{id} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && request.resource.data.createdByUid == request.auth.uid
-        && (request.resource.data.get('approved', false) == false || (request.resource.data.get('approved', false) == true && isAdmin()));
+        && (request.resource.data.approved == false || (request.resource.data.approved == true && isAdmin()));
       allow update: if isSignedIn() && (
         isAdmin()
         || (resource.data.createdByUid == request.auth.uid
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['approved','authorUid','createdByUid']))
+          && request.resource.data.approved == false
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['authorUid','createdByUid']))
       );
       allow delete: if isSignedIn() && (resource.data.createdByUid == request.auth.uid || isAdmin());
 
@@ -274,9 +277,37 @@ service cloud.firestore {
     // Comment notifications: the commenter (actor) creates the doc for the
     // post owner (recipient). Only the recipient can read their own
     // notifications, and their only allowed write is flipping `read`.
+    // Each one must match a real comment by the sender (or a form they shared),
+    // so nobody can send made-up text or use another brother's name.
+    function ownDisplayName(name) {
+      let me = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return name == 'A brother' || (name != '' && (name == me.get('pledgeName', '')
+        || name == me.get('firstName', '') || name == me.get('lastName', '')
+        || name == me.get('firstName', '') + ' ' + me.get('lastName', '')));
+    }
+    function commentNotice(d, parent, ownerField, titleField) {
+      let post = get(/databases/$(database)/documents/$(parent)/$(d.postId)).data;
+      return post[ownerField] == d.recipientUid && d.postTitle == post.get(titleField, '')
+        && d.commentId is string && d.snippet is string && d.snippet.size() <= 140
+        && get(/databases/$(database)/documents/$(parent)/$(d.postId)/comments/$(d.commentId)).data.authorUid == request.auth.uid;
+    }
+    function formNotice(d) {
+      let form = get(/databases/$(database)/documents/forms/$(d.postId)).data;
+      return isAdmin() && form.createdByUid == request.auth.uid
+        && d.recipientUid in form.get('collaboratorUids', []) && d.postTitle == form.get('title', '');
+    }
+    function validNotice(d) {
+      return d.keys().hasOnly(['recipientUid','actorUid','actorName','type','postId','postTitle','commentId','snippet','read','createdAt'])
+        && d.actorUid == request.auth.uid && d.recipientUid != request.auth.uid
+        && ownDisplayName(d.actorName) && d.postId is string
+        && d.read == false && d.createdAt == request.time
+        && ((d.type == 'announcement_comment' && commentNotice(d, 'announcements', 'authorUid', 'title'))
+          || (d.type == 'event_comment' && commentNotice(d, 'events', 'createdByUid', 'name'))
+          || (d.type == 'form_shared' && !d.keys().hasAny(['snippet','commentId']) && formNotice(d)));
+    }
     match /notifications/{id} {
       allow read: if isSignedIn() && resource.data.recipientUid == request.auth.uid;
-      allow create: if isSignedIn() && request.resource.data.actorUid == request.auth.uid;
+      allow create: if isSignedIn() && validNotice(request.resource.data);
       allow update: if isSignedIn() && resource.data.recipientUid == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       allow delete: if isSignedIn() && resource.data.recipientUid == request.auth.uid;

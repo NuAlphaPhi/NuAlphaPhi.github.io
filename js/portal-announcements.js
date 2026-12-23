@@ -82,11 +82,12 @@
       window.napSaveButtonStart(submitBtn, isEdit ? "Saving…" : "Posting…");
 
       if (isEdit) {
-        writePromise = db.collection("announcements").doc(currentEditId).update({
+        /* A brother's edit goes back for approval; admin edits stay live. */
+        writePromise = db.collection("announcements").doc(currentEditId).update(Object.assign({
           title: title,
           body: body,
           updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-        });
+        }, isAdmin ? {} : { approved: false }));
       } else {
         /* Admin posts go live instantly; everyone else's wait in the Admin
            tab's approval queue until an admin signs off. */
@@ -109,7 +110,7 @@
               authorName + " posted a new announcement:\n\n" + title + "\n\n" + body + "\n\nRead it in the portal: https://nualphaphi.com/portal"
             );
           }
-          window.napSaveButtonDone(submitBtn, { savedLabel: isEdit || isAdmin ? "Saved" : "Sent for Approval" });
+          window.napSaveButtonDone(submitBtn, { savedLabel: isAdmin ? "Saved" : "Sent for Approval" });
           window.setTimeout(function () {
             modal.close();
           }, 550);
