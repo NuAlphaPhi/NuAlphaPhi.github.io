@@ -81,6 +81,10 @@
     setAuthView('signin');
     document.getElementById('portal-signin-email').focus();
   });
+  async function requestReset(email) {
+    try { await auth.sendPasswordResetEmail(email); }
+    catch (error) { if (error.code !== 'auth/user-not-found') throw error; }
+  }
   document.getElementById('passwordResetForm').addEventListener('submit', async function (event) {
     event.preventDefault();
     if (!this.reportValidity()) return;
@@ -90,8 +94,7 @@
     button.disabled = true; button.textContent = 'Sending…'; feedback.hidden = true;
     try {
       const email=document.getElementById('reset-email').value.trim();
-      try { await auth.sendPasswordResetEmail(email); }
-      catch (error) { if (error.code !== 'auth/user-not-found') throw error; }
+      await requestReset(email);
       feedback.textContent = 'If an account uses this email, a reset link is on its way. Check your inbox and spam folder.';
       feedback.className = 'form-feedback form-feedback--success';
     } catch (error) {
@@ -126,7 +129,7 @@
           if(!value||value.disabled||(value.membershipStatus&&value.membershipStatus!=='approved')){
             const application=await db.doc('membershipApplications/'+credential.user.uid).get();
             if (newsletterLink) await auth.signOut();
-            throw Error(application.exists?'Your application is '+application.data().status+'. You will be notified when a decision is made.':'Your account does not yet have an approved brother profile. Contact an administrator.');
+            throw Error(application.exists?'Your application is '+application.data().status+'. You will be notified when a decision is made.':'Your signup is incomplete. Select Request Account and enter the same email and current password to finish.');
           }
           if (newsletterLink) window.location.replace(destination());
           else window.location.href = destination();
@@ -146,6 +149,30 @@
   var signupError = document.getElementById("signup-error");
 
   if (signupForm) {
+    const recovery = document.getElementById('signup-recovery');
+    const resetButton = document.getElementById('signup-reset');
+    const resetStatus = document.getElementById('signup-reset-status');
+    const signupEmail = document.getElementById('portal-signup-email');
+    signupEmail.addEventListener('input', () => {
+      recovery.hidden = true;
+      hideError(signupError);
+    });
+    resetButton.addEventListener('click', async () => {
+      const email = signupEmail.value.trim();
+      resetButton.disabled = true;
+      resetStatus.textContent = 'Sending…';
+      try {
+        await requestReset(email);
+        if (email !== signupEmail.value.trim()) return;
+        resetStatus.textContent = 'Check your inbox and spam folder. After resetting your password, return here, enter the new password in both fields and tap Request Account.';
+        document.getElementById('portal-signup-password').value = '';
+        document.getElementById('portal-signup-confirm').value = '';
+      } catch (error) {
+        resetStatus.textContent = AUTH_ERROR_MESSAGES[error.code] || 'Could not send a reset link. Please try again.';
+      } finally {
+        resetButton.disabled = false;
+      }
+    });
     const chapterInput=document.getElementById('portal-signup-chapter'),classInput=document.getElementById('portal-signup-pledgeClass'),classStatus=document.getElementById('signup-classes-status'),classRetry=document.getElementById('signup-classes-retry');
     let classRequest=0,availableClasses=[];
     const option=(value,label)=>{const o=document.createElement('option');o.value=value;o.textContent=label;return o;};
@@ -197,10 +224,36 @@
           if(!/^[0-9]{1,2}$/.test(fields.pledgeNumber))throw Error('Enter one or two digits from 00–99, such as 00, 01, 1, or 2.');
 
           await callable('membershipReadiness',{},false);
-          let credential;
-          try { credential=await auth.createUserWithEmailAndPassword(email,password); }
-          catch(error){if(error.code!=='auth/email-already-in-use')throw error;credential=await auth.signInWithEmailAndPassword(email,password);}
-          await callable('submitMembership',fields,true);
+          recovery.hidden = true;
+          resetStatus.textContent = '';
+          try {
+            await auth.createUserWithEmailAndPassword(email,password);
+          } catch (error) {
+            if (error.code !== 'auth/email-already-in-use') throw error;
+            let user;
+            try {
+              ({user} = await auth.signInWithEmailAndPassword(email,password));
+            } catch (loginError) {
+              if (!['auth/invalid-credential','auth/wrong-password','auth/user-not-found'].includes(loginError.code)) throw loginError;
+              recovery.hidden = false;
+              showError(signupError, 'This email already has a login. To finish an incomplete signup, enter your existing password in both fields or reset it below. Already approved? Choose Sign In.');
+              recovery.scrollIntoView?.({block:'nearest'});
+              return;
+            }
+            const application = await db.doc('membershipApplications/'+user.uid).get();
+            if (application.exists) {
+              const status = application.data().status;
+              if (newsletterLink) await auth.signOut();
+              showError(signupError, status === 'approved' ? 'Your application was already approved. Choose Sign In.' :
+                'Your application is already on file. Current status: ' + status + '. Contact an administrator if you need help.');
+              return;
+            }
+          }
+          try {
+            await callable('submitMembership',fields,true);
+          } catch (error) {
+            throw Error((error.message || 'Could not confirm submission.') + ' Your login exists. Use the same email and password if you retry.');
+          }
           if (newsletterLink) await auth.signOut();
           signupForm.reset();document.getElementById('portal-signup-custom-code').hidden=true;document.getElementById('portal-signup-custom-code').required=false;showError(signupError,'Your application is being reviewed. Please try signing in again in 24 hours. An administrator may contact you by text or email if more information is needed. In most cases, you’ll also receive a text or email once you’re approved.');
         })
