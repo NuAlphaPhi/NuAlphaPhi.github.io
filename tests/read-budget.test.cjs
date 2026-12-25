@@ -38,3 +38,23 @@ test('rules in the repo cover the newsletter, presence and private notes, and ga
  assert.match(files,/match \/newsletters\//);
  assert.match(files,/&& \(request\.resource\.metadata\.uploaderUid == request\.auth\.uid\s+\|\| [^\n]+createdByUid == request\.auth\.uid\)\s+&& request\.resource\.size/);
 });
+
+test('event pin controls are admin only, reversible and preserve announcement pins',async()=>{
+ const calls=[],patches=[],buttons=[];
+ let undo,closed=false;
+ const P={me:{isAdmin:false},button:(label,click)=>({label,click}),run:(_,fn)=>fn(),
+  call:async(name,data)=>calls.push([name,data.action,data.id,data.pinned]),
+  toast:(text,fn)=>{undo=fn;}};
+ const c={P,patchPost:(id,change)=>patches.push([id,change.pinned])};
+ vm.runInNewContext(cut(feed,'  function addPinAction','  P.postCard ='),c);
+ const menu={append:b=>buttons.push(b)},post={kind:'event',id:'event-abc',eventID:'abc'};
+ const add=p=>c.addPinAction(menu,p,()=>{closed=true;});
+ add(post);P.me.isAdmin=true;add({kind:'post'});add({kind:'event'});
+ assert.equal(buttons.length,0);
+ add(post);assert.equal(buttons[0].label,'Pin event');await buttons[0].click();
+ assert.ok(closed);await undo();
+ add({...post,pinned:true});assert.equal(buttons[1].label,'Unpin event');await buttons[1].click();
+ assert.deepEqual(calls,[true,false,false].map(value=>['portalAction','pinPost',post.id,value]));
+ assert.deepEqual(patches,[[post.id,true],[post.id,false],[post.id,false]]);
+ add({kind:'announcement'});assert.equal(buttons[2].label,'Pin announcement');
+});

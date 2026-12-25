@@ -231,6 +231,28 @@
       });
     }, () => box.replaceChildren(P.empty("Likes are unavailable. Please try again.")));
   }
+  function addPinAction(menu, post, close) {
+    if (!P.me.isAdmin) return;
+    const event = post.kind === "event" && post.eventID;
+    if (!event && post.kind !== "announcement") return;
+    const label = event ? "event" : "announcement";
+    const wasPinned = !!post.pinned;
+    async function save(pinned) {
+      await P.call("portalAction", {action:"pinPost", id:post.id, pinned});
+      patchPost(post.id, {pinned});
+    }
+    const button = P.button((wasPinned ? "Unpin " : "Pin ") + label, () =>
+      P.run(menu, async () => {
+        button.disabled = true;
+        try {
+          await save(!wasPinned);
+          close();
+          P.toast((event ? "Event" : "Announcement") + (wasPinned ? " unpinned" : " pinned"),
+            () => save(wasPinned));
+        } finally { button.disabled = false; }
+      }));
+    menu.append(button);
+  }
   P.postCard = (post, detail = false) => {
     const c = P.el("article", "p-card p-feed-post");
     const author = P.author(post.authorUid, post.authorName);
@@ -345,7 +367,7 @@
       const f=P.field('Post','textarea',post.body),box=P.el('div');f.input.maxLength=2000;
       box.append(f.wrap,P.button('Save changes',()=>P.run(box,async()=>{await P.call('portalAction',{action:'editPost',id:post.id,body:f.input.value});patchPost(post.id,{body:f.input.value.trim()});editDialog.close();P.toast('Post updated');})));const editDialog=P.dialog('Edit post',box);
     }));
-    if(P.me.isAdmin && post.kind==='announcement')menu.append(P.button(post.pinned?'Unpin announcement':'Pin announcement',()=>P.run(menu,async()=>{await P.call('portalAction',{action:'pinPost',id:post.id,pinned:!post.pinned});patchPost(post.id,{pinned:!post.pinned});d.close();P.toast(post.pinned?'Announcement unpinned':'Announcement pinned',()=>P.call('portalAction',{action:'pinPost',id:post.id,pinned:!!post.pinned}).then(()=>patchPost(post.id,{pinned:!!post.pinned})));})));
+            addPinAction(menu, post, () => d.close());
 
             menu.append(P.button("View likes", () => { d.close(); showPostLikes(post); }));
             menu.append(P.button("Report post", () => { d.close(); P.reportContent("forumPosts/" + post.id); }));
@@ -718,7 +740,7 @@
         const start=new Date();start.setHours(0,0,0,0);
         if(order==='top-week')start.setDate(start.getDate()-start.getDay());
         if(order==='top-month')start.setDate(1);
-        posts=posts.filter(p=>P.date(p.createdAt)>=start);
+        posts=posts.filter(p=>p.pinned || P.date(p.createdAt)>=start);
       }
       const rank=p=>{
         const s=stats[p.id]||{},hours=Math.max(0,(now-P.date(p.createdAt))/3600000);
@@ -744,7 +766,18 @@
     }
   }
   P.ready(() => {
-    P.watch(db.collection('forumPosts').where('pinned','==',true),rows=>{pinnedPosts=rows;mergePosts();});
+    P.watch(db.collection('forumPosts').where('pinned','==',true),rows=>{
+      // Older pages are snapshots. Clear their pin when another admin unpins.
+      const ids = new Set(rows.map(p => p.id));
+      for (const previous of pinnedPosts) {
+        if (ids.has(previous.id)) continue;
+        const older = olderPosts.get(previous.id);
+        if (older) olderPosts.set(previous.id, {...older, pinned:false});
+        rankedPosts = rankedPosts.map(p => p.id === previous.id ? {...p, pinned:false} : p);
+      }
+      pinnedPosts = rows;
+      mergePosts();
+    });
     for(const tab of ["home","announcements"])P.watch(db.doc("roomReads/"+P.uid+"/rooms/feed-"+tab),value=>{feedSeen[tab]=Math.max(feedSeen[tab]||0,P.date(value?.readAt).getTime());feedBadges();});
 
     for (const kind of ["home", "announcements"]) {
